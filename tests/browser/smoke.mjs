@@ -691,25 +691,6 @@ shortcuts.results.escape_closedUnpinned = await page.evaluate(() =>
   [...window.__sraQueryAll('.sra-popup')].every((el) => el.dataset.pinned === 'true'));
 shortcuts.newPageErrors = findings.pageErrors.length - shortcuts.errorsBefore;
 
-// Receipt: reader-triggered (Alt+I), previewed in full before anything leaves.
-await page.keyboard.down('Alt'); await page.keyboard.press('KeyI'); await page.keyboard.up('Alt');
-await page.waitForTimeout(900);
-const receipt = await page.evaluate(() => {
-  const panel = window.__sraQuery('.sra-receipt');
-  if (!panel) return { shown: false };
-  const raw = panel.querySelector('.sra-r-raw pre')?.textContent || '';
-  let parsed = null;
-  try { parsed = JSON.parse(raw); } catch (e) {}
-  return {
-    shown: true,
-    showsFullContents: raw.length > 0,
-    hasUrl: /https?:\/\//.test(raw),
-    hasGazeKey: /"(gaze|coords|points|samples)"/.test(raw),
-    recallAnswered: parsed?.recall?.answered ?? null,
-    coveragePct: parsed?.session?.coveragePct ?? null,
-    caveatShown: !!panel.querySelector('.sra-r-caveat'),
-  };
-});
 
 // Item 15: the coverage gate accumulates from the same reading simulated
 // above, persisted (not in-memory) and keyed by hostname+pathname — not
@@ -3189,7 +3170,6 @@ console.log('question card           :', JSON.stringify(questionCard));
 console.log('after answering         :', JSON.stringify(graded));
 if (correctAnswerSilence) console.log('correct-answer silence  :', JSON.stringify(correctAnswerSilence), '(expect all true)');
 console.log('session recall (Alt+R)  :', JSON.stringify(recall));
-console.log('receipt (Alt+I)         :', JSON.stringify(receipt));
 console.log('coverage gate           :', JSON.stringify(coverage));
 console.log('  survives ?query reload:', JSON.stringify(coverageAfterQueryString),
   coverageAfterQueryString.paragraphsCovered >= coverage.paragraphsCovered ? '(did not reset — good)' : '(RESET — bug)');

@@ -303,9 +303,9 @@ async function boot() {
     wasParagraphExplained: selectionExplain.wasParagraphExplained,
   });
   const {
-    fetchSummary, callBackend,
+    fetchSummary,
     runQuiz, runSessionRecall, snoozeControl,
-    sessionRecall, responseSignals, sessionTracker,
+    sessionRecall, sessionTracker,
     comprehensionMonitor, setPdfHandler, setPptxHandler, getCogState,
     getPrevParagraphText, setOrchestrator,
     showSelfReportCard, // item 13a — affordance 1 (Alt+C, below)
@@ -314,43 +314,10 @@ async function boot() {
   } = hostApi;
   const hostCallbacks = hostApi.host;
 
-  // ── Receipt ────────────────────────────────────────────────────────────
-  // Reader-generated only. Nothing below runs on a timer, and nothing leaves
-  // the machine without a click in the preview panel.
   // Item DC-1a — loaded here (not lazily inside the beforeunload handler,
   // which cannot itself be async-awaited meaningfully) so shouldSubmitKinematics
   // is ready by the time the page might unload.
   const kinematicsModule = await loadModule('src/shared/kinematics.js');
-  const receiptModule = await loadModule('src/content/receipt.js');
-  const receiptPanel = receiptModule.createReceiptPanel({
-    esc,
-    signReceipt: async (receipt) => {
-      const url = (backendUrl || BACKEND_DEFAULT).replace(/\/api\/summarize\/?$/, '/api/receipt/sign');
-      const resp = await callBackend('apiPost', url, { receipt });
-      const j = resp.ok ? resp.data : null;
-      return j && j.receipt ? j.receipt : null;
-    },
-    sharedStyles,
-  });
-
-  function buildCurrentReceipt() {
-    const paragraphs = document.querySelectorAll('p, li, blockquote').length;
-    // Whitespace counting reported a whole Chinese article as one word, and
-    // that figure is a field of the reader's receipt.
-    const wordCount = segmentation.countWords(document.body.innerText || '', segmentation.detectLanguage());
-    return receiptModule.buildReceipt({
-      session: sessionTracker.snapshot(),
-      recall: responseSignals.stats(),
-      recallItems: responseSignals.history(),
-      reading: sessionRecall.stats(),
-      progression: orchestrator.progressionStats(),
-      regressions: orchestrator.regressionStats(),
-      interaction: orchestrator.interactionStats(),
-      document: { title: document.title, url: window.location.href, wordCount, paragraphs },
-    });
-  }
-
-  function showReceipt() { receiptPanel.show(buildCurrentReceipt()); }
 
   // ── Detection pipeline ─────────────────────────────────────────────────
   // orchestrator.js owns the detectors, the state engine and the interruption
@@ -499,13 +466,6 @@ async function boot() {
       if (e.key === 'm' || e.key === 'M') {
         e.preventDefault();
         try { hostApi.host.markParagraph(); } catch (err) { /* optional */ }
-        return;
-      }
-
-      // Alt+I: show the reading receipt for this session
-      if (e.key === 'i' || e.key === 'I') {
-        e.preventDefault();
-        showReceipt();
         return;
       }
 
@@ -1391,11 +1351,11 @@ async function boot() {
   // correctly; the outer function just has to stop hiding it inside a Promise.
   const onRuntimeMessage = (msg, _, sendResponse) => {
     // Every branch below keys on either `msg.type` (settings, calibration,
-    // simulateState) or `msg.action` (sessionRecall, showReceipt,
+    // simulateState) or `msg.action` (sessionRecall,
     // recallStats, checkQuizCoverage) — two conventions that grew up side
     // by side in this file. Requiring `.type` here silently discarded every
     // `.action`-only message before it ever reached its branch: popup.js's
-    // recallBtn and receiptBtn (both send `{ action: ... }` via sendToTab)
+    // recallBtn (sends `{ action: ... }` via sendToTab)
     // would flash their busy label and revert with nothing happening,
     // because Chrome closes the message channel — "port closed before a
     // response was received" — the instant this function returns
@@ -1473,11 +1433,6 @@ async function boot() {
     if (msg.action === 'sessionRecall') {
       runSessionRecall(msg.count || 5);
       sendResponse({ status: 'ok', stats: sessionRecall.stats() });
-      return true;
-    }
-    if (msg.action === 'showReceipt') {
-      showReceipt();
-      sendResponse({ status: 'ok' });
       return true;
     }
     if (msg.action === 'openHighlightsSidebar') {

@@ -67,7 +67,7 @@ docs/                architecture and licence notes
 - **Signed in with an Alcoia account:** your plan, your class membership and learning-memory settings are read from the server. With account-based learning on, answers to questions are stored on your account.
 - **In a class assignment:** answers and difficulty signals for that reading are reported to the class under the reporting mode (anonymous or identified) shown when you join.
 - **Anonymous counters:** a few daily counts, for example how often question generation failed, are sent only when the server turns this on. They contain no page, text or account.
-- **Stays on your device:** your reading speed baseline, settings, highlights, notes, quiz records, reading receipts and the list of ideas noticed on web pages.
+- **Stays on your device:** your reading speed baseline, settings, highlights, notes, quiz records and the list of ideas noticed on web pages.
 - **Not in the extension:** there is no camera or eye tracking code, and no analytics service. Fonts are bundled, and nothing is requested from third-party hosts.
 
 The full policy is at [alcoia.app/legal/privacy-policy](https://alcoia.app/legal/privacy-policy). See also [`PRIVACY.md`](PRIVACY.md).
