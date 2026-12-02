@@ -4,7 +4,7 @@
  *
  * Picks the most recently used ordinary web, file or viewer tab in the current
  * window and sends it the same message the popup's own buttons send
- * ({ action: 'sessionRecall' }, { action: 'showReceipt' }). Nothing is stored.
+ * ({ action: 'sessionRecall' }). Nothing is stored.
  */
 
 const SKIP_PREFIXES = ['chrome-extension://', 'moz-extension://', 'chrome://', 'about:', 'edge://', 'devtools://'];

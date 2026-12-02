@@ -41,3 +41,6 @@ The second explanation or repair card on a paragraph asks the server for `plainn
 
 ## 26 November 2026: completion notice on the join screen
 When a class lets the instructor see completion (`completionVisible` from the invite preview or the LTI launch), the join screen shows an extra paragraph (`#disclosureCompletion`) and joins with `acknowledgedCompletion: true` (`acceptInvite`, `acknowledgeLtiDisclosure` take `{ acknowledgedCompletion }`; the field is sent only then). The server refuses a join or LTI ack without it (`completion_notice_required`). background.js keeps `completionVisible` in the pending LTI launch. Tests in `tests/invites.test.js`; not checked in a browser or with a real Canvas/Moodle launch.
+
+## 2 December 2026: reading receipts removed
+Owner decision: completion is in the console already and receipts carried the most individual detail we had. Gone from the extension: `content/receipt.js`, the Alt+I shortcut, the `showReceipt` message, the Settings Receipt button, the receipt styles, the upgrade page and join screen copy, and their tests. The server's receipt routes are closed by default (`FEATURE_RECEIPTS`). Lint clean, 2022 tests pass; not checked in a browser.

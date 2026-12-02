@@ -254,9 +254,9 @@ betaQuestionsToggle?.addEventListener('change', saveAndBroadcast); // BETA-FEEDB
 [autohideTimeout, dyslexiaColorSelect]
   .forEach((el) => el.addEventListener('change', saveAndBroadcast));
 
-// ── Session tools: Recall and Receipt ─────────────────────────────────────
-// Same messages the popup sends and the same functions Alt+R and Alt+I call
-// (content.js: 'sessionRecall' -> runSessionRecall, 'showReceipt' -> showReceipt).
+// ── Session tools: Recall ──────────────────────────────────────────
+// Same message the popup sends and the same function Alt+R calls
+// (content.js: 'sessionRecall' -> runSessionRecall).
 // This page is its own tab, so the target is the page the reader was last on.
 const sessionNote = $('sessionToolsNote');
 const SESSION_NOTE_DEFAULT = sessionNote.textContent;
@@ -269,7 +269,6 @@ async function runOnReadingPage(button, message) {
     : 'Open a page you are reading first, then try again.';
 }
 $('recallBtn').addEventListener('click', () => runOnReadingPage($('recallBtn'), { action: 'sessionRecall' }));
-$('receiptBtn').addEventListener('click', () => runOnReadingPage($('receiptBtn'), { action: 'showReceipt' }));
 
 // ── Account (item S3 pattern, reused not reimplemented) ───────────────────
 const session = createSessionManager();

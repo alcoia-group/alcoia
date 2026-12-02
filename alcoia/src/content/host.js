@@ -2529,11 +2529,8 @@ export async function createHost(deps) {
     fetchSummary,
     fetchQuestions,
     fetchGrading,
-    // Exposed for content.js's receipt signing (receipt.js's signReceipt),
-    // a reader-initiated cryptographic operation, not an AI call — it needs
-    // the same token-attaching relay fetchSummary/fetchQuestions use, but
-    // deliberately bypasses checkAiCallBudget() by calling this directly
-    // instead of going through either of them (see item 38's own scope note).
+    // Exposed for callers that need the same token-attaching relay
+    // fetchSummary/fetchQuestions use, without going through either of them.
     callBackend,
     questionCard,
     runQuiz,
@@ -2552,10 +2549,8 @@ export async function createHost(deps) {
     // need to export it.
     snoozeControl,
     sessionRecall,
-    // The receipt (content.js's own manual, Alt+I feature) reads
-    // responseSignals.stats()/.history() directly — not part of the
-    // orchestrator callback contract, but responseSignals lives here since
-    // it feeds questionCard, which is host-owned.
+    // responseSignals lives here since it feeds questionCard, which is
+    // host-owned.
     responseSignals,
     diagLog,
     installToken,

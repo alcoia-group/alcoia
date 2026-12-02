@@ -42,29 +42,29 @@ describe('reading-tab', () => {
 
   it('reports no page, and an unreachable page, without throwing', async () => {
     const none = { runtime: {}, tabs: { query: (_q, cb) => cb([tabs[0]]), sendMessage: vi.fn() } };
-    expect(await sendToReadingTab(none, { action: 'showReceipt' })).toEqual({ ok: false, reason: 'no_page' });
+    expect(await sendToReadingTab(none, { action: 'sessionRecall' })).toEqual({ ok: false, reason: 'no_page' });
     expect(none.tabs.sendMessage).not.toHaveBeenCalled();
     const closed = { runtime: { lastError: { message: 'no receiver' } }, tabs: { query: (_q, cb) => cb(tabs), sendMessage: (_i, _m, cb) => cb(undefined) } };
-    expect(await sendToReadingTab(closed, { action: 'showReceipt' })).toEqual({ ok: false, reason: 'unreachable' });
+    expect(await sendToReadingTab(closed, { action: 'sessionRecall' })).toEqual({ ok: false, reason: 'unreachable' });
     const broken = { tabs: { query: () => { throw new Error('x'); } } };
     expect(await sendToReadingTab(broken, {})).toEqual({ ok: false, reason: 'unreachable' });
   });
 });
 
-describe('settings page: Recall and Receipt', () => {
-  it('has both buttons', () => {
+describe('settings page: Recall', () => {
+  it('has the recall button and no receipt button', () => {
     expect(html).toMatch(/id="recallBtn"[^>]*>Recall</);
-    expect(html).toMatch(/id="receiptBtn"[^>]*>Receipt</);
+    expect(html).not.toMatch(/receiptBtn/);
   });
 
-  it('sends the same messages the page handles for Alt+R and Alt+I', () => {
+  it('sends the same message the page handles for Alt+R', () => {
     expect(js).toMatch(/recallBtn'\), \{ action: 'sessionRecall' \}/);
-    expect(js).toMatch(/receiptBtn'\), \{ action: 'showReceipt' \}/);
-    // content.js: the same two functions the keyboard shortcuts call.
+    // content.js: the same function the keyboard shortcut calls.
     expect(content).toMatch(/msg\.action === 'sessionRecall'[\s\S]{0,120}runSessionRecall/);
-    expect(content).toMatch(/msg\.action === 'showReceipt'[\s\S]{0,80}showReceipt\(\)/);
     expect(content).toMatch(/e\.key === 'r'[\s\S]{0,80}runSessionRecall\(\)/);
-    expect(content).toMatch(/e\.key === 'i'[\s\S]{0,80}showReceipt\(\)/);
+    // The reading receipt is gone from every entry point.
+    expect(content).not.toMatch(/showReceipt/);
+    expect(js).not.toMatch(/showReceipt/);
   });
 });
 
