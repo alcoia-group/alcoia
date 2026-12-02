@@ -4059,6 +4059,10 @@ describe('scheduled quick checks (probes)', () => {
     expect(JSON.parse(calls.find((c) => c.url.endsWith('/interventions')).options.body).type).toBe('probe');
   });
 
+  // Paragraphs about clearly different things (the carousel skips a paragraph that repeats an idea already picked).
+  const TOPICS = ['astronomy telescopes galaxies nebulae', 'photosynthesis chloroplasts chlorophyll leaves', 'tectonic plates mantle volcanoes', 'aquifers groundwater porous sandstone', 'predators herbivores grasslands populations', 'vertebrates backbones evolved fossils'];
+  const distinctPara = (i) => `${(TOPICS[i % TOPICS.length] + '. ').repeat(26)}`;
+
   it('the quick check is a carousel of stored questions: bank_only requests, a progress label, no confidence step, Next to continue', async () => {
     const bodies = [];
     chrome.runtime.sendMessage = vi.fn((msg, cb) => globalThis.__sendMessageImpl(msg, cb));
@@ -4072,7 +4076,7 @@ describe('scheduled quick checks (probes)', () => {
     const calls = [];
     mockProxyFetch(vi.fn((url, options) => { calls.push({ url, options }); return { ok: true, status: 200, data: { candidates: [], estimates: [], recorded: true } }; }));
     const host = await build();
-    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(distinctPara(i), 5000, i); await flush(); }
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
     expect(bodies.length).toBeGreaterThanOrEqual(2);
     expect(bodies.length).toBeLessThanOrEqual(3);
@@ -4089,6 +4093,22 @@ describe('scheduled quick checks (probes)', () => {
     expect(types).toEqual(['probe', 'probe']);
     const ids = calls.filter((c) => c.url.endsWith('/interventions')).map((c) => JSON.parse(c.options.body).intervention_id);
     expect(new Set(ids).size).toBe(2);
+  });
+
+  it('the carousel does not ask twice about the same idea: near-identical paragraphs give one question', async () => {
+    const bodies = [];
+    chrome.runtime.sendMessage = vi.fn((msg, cb) => globalThis.__sendMessageImpl(msg, cb));
+    globalThis.__sendMessageImpl = (msg, cb) => {
+      if (msg.url?.includes('/api/questions')) {
+        bodies.push(msg.body);
+        cb({ ok: true, data: { questions: [{ q: 'Which idea?', options: ['a', 'b', 'c'], answerIndex: 0, explanation: 'e', span: 'a real span' }] } });
+      } else cb({ ok: true, data: {} });
+    };
+    mockProxyFetch(vi.fn(() => ({ ok: true, status: 200, data: { candidates: [], estimates: [], recorded: true } })));
+    const host = await build();
+    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
+    expect(queryAlcoia('.sra-popup-body').textContent).not.toMatch(/1 of [0-9]/);
   });
 
   it('closing a carousel card early ends the run: no further question appears', async () => {
