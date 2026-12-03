@@ -407,11 +407,11 @@ describe('ensureSelfReportTrigger', () => {
 describe('showSelectionTooltip', () => {
   const RECT = { left: 100, top: 100, bottom: 120, right: 200 };
 
-  it('renders a single tooltip with the "Explain this →" action', () => {
+  it('renders a single tooltip with the "Explain this" action', () => {
     build().showSelectionTooltip(RECT, () => {});
     const el = queryAlcoia('#sra-select-tooltip');
     expect(el).toBeTruthy();
-    expect(el.querySelector('.sra-select-tooltip-btn').textContent).toBe('Explain this →');
+    expect(el.querySelector('.sra-select-tooltip-btn').textContent).toBe('Explain this');
   });
 
   it('clicking the action calls the callback and removes the tooltip', () => {
