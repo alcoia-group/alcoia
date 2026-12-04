@@ -1124,11 +1124,11 @@ export async function createHost(deps) {
   /* The reader turned cards away (closed or snoozed). The policy answers 'reduced' (fewer cards on this page from now
    * on) or 'stopped' (no more automatic cards on this page). Say so once, plainly. Reading signals for the class view
    * are not affected: they are sent whether or not a card is shown. */
-  function tellQuietStage(stage, snoozed, label) {
-    try { betaFeedback?.noteQuietStage(stage); } catch (e) {} // BETA-FEEDBACK
-    try { decisionLog.record({ kind: stage === 'stopped' ? 'cards_stopped' : 'cards_reduced' }); } catch (e) {}
+  function tellQuietStage(stage, snoozed, label, checks = false) {
+    try { betaFeedback?.noteQuietStage(stage, checks); } catch (e) {} // BETA-FEEDBACK
+    try { decisionLog.record({ kind: checks ? (stage === 'stopped' ? 'checks_stopped' : 'checks_reduced') : (stage === 'stopped' ? 'cards_stopped' : 'cards_reduced') }); } catch (e) {}
     const lead = snoozed ? `Snoozed${label ? ' for ' + label : ''}. ` : '';
-    showStatusToast(lead + t(stage === 'stopped' ? 'cards.stopped' : 'cards.reduced', uiLang()));
+    showStatusToast(lead + t(checks ? (stage === 'stopped' ? 'checks.stopped' : 'checks.reduced') : (stage === 'stopped' ? 'cards.stopped' : 'cards.reduced'), uiLang()));
   }
 
   // ── orchestrator reference — see this file's own header ───────────────
@@ -1399,6 +1399,7 @@ export async function createHost(deps) {
       try {
         orchestratorRef?.interventionPolicy.recordAnswered(
           typeof record.correct === 'boolean' ? record.correct : null,
+          { check: answeredCard === 'probe' || answeredCard === 'return_check' },
         );
       } catch (e) {}
       // Item S6/E4 follow-up. Deliberately excludes quiz.js's separate
@@ -1471,9 +1472,10 @@ export async function createHost(deps) {
       try { dismissedCard = noteCardDismissed(record); } catch (e) {}
       try { decisionLog.record({ kind: 'dismissed', basis: lastShownBasis, cardType: dismissedCard }); } catch (e) {}
       try { betaFeedback?.noteClosed(); } catch (e) {} // BETA-FEEDBACK
+      const wasCheck = dismissedCard === 'probe' || dismissedCard === 'return_check';
       let quiet = null;
-      try { quiet = orchestratorRef?.interventionPolicy.recordDismissal(); } catch (e) {}
-      if (quiet) tellQuietStage(quiet, false);
+      try { quiet = wasCheck ? orchestratorRef?.interventionPolicy.recordCheckDismissal() : orchestratorRef?.interventionPolicy.recordDismissal(); } catch (e) {}
+      if (quiet) tellQuietStage(quiet, false, undefined, wasCheck);
     },
     // No onKnown: the card already offers Skip and "I don't know"; a third way out made the card harder to read.
     onSnooze: (durationMs, label) => { startSnooze(durationMs, label); },
@@ -1593,8 +1595,8 @@ export async function createHost(deps) {
    * does dismissing this card. */
   function showQuizOffer(result) {
     if (!s().assistantEnabled) return;
-    // After cards were turned away again on this page, the end-of-reading offer is not shown either.
-    try { if (orchestratorRef?.interventionPolicy.stats().quietStage >= 2) { maybeAskBeta(); return; } } catch (e) {}
+    // The end-of-reading offer is a check, not detection: it follows the checks' own back-off (or an explicit snooze), not the detector's.
+    try { const st = orchestratorRef?.interventionPolicy.stats(); if (st && (st.checkStage >= 2 || st.snoozeStopped)) { maybeAskBeta(); return; } } catch (e) {}
     const fingerprint = 'quiz-offer-' + (result.key || 'doc');
     const root = reservePopup(fingerprint);
     if (!root) { maybeAskBeta(); return; } // BETA-FEEDBACK

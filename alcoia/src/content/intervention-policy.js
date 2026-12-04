@@ -435,6 +435,15 @@ export function createInterventionPolicy(config = {}) {
   let readingDismissals = 0;
   let quietStage = 0; // 0 normal, 1 fewer cards, 2 no more cards on this page
   const quietGap = () => (quietStage === 1 ? REDUCED_GAP_FACTOR : 1);
+  // The scheduled checks (the smooth-reading carousel probe, the return check) are not triggered by detection, so
+  // turning them away says nothing about whether the detector is wrong, and the detector's own back-off says nothing
+  // about whether the reader minds a check. They keep a separate count and the same two steps. Only an explicit snooze
+  // that ended in "no more cards" (snoozeStopped) stops both.
+  let checkConsecutive = 0;
+  let checkDismissals = 0;
+  let checkStage = 0; // 0 normal, 1 checks spaced out, 2 no more checks on this page
+  let snoozeStopped = false;
+  const checkGap = () => (checkStage === 1 ? REDUCED_GAP_FACTOR : 1);
   const STOPPED_REASON = 'cards were turned away again after they were reduced; no more automatic cards on this page';
   // Step 8: two more small, session-local counters, fed the same way
   // consecutiveDismissals already is (a terminal call from host.js after a
@@ -810,7 +819,8 @@ export function createInterventionPolicy(config = {}) {
 
     // The kind of card, for this learner's history with that kind (retention, focus, probe, return_check).
     const cardType = ['focus', 'probe', 'return_check', 'transfer'].includes(ctx.kind) ? ctx.kind : 'retention';
-    if (quietStage >= 2) return deny(STOPPED_REASON);
+    const isCheck = ctx.kind === 'probe' || ctx.kind === 'return_check';
+    if (isCheck ? (checkStage >= 2 || snoozeStopped) : quietStage >= 2) return deny(STOPPED_REASON);
     // A kind the learner reliably turns away is not shown. The one exception is an instructor-flagged concept the
     // learner's own evidence says they do not know (mode support or repair): that is help, not a check.
     const needsHelp = ctx.kind === 'focus' && (ctx.mode === 'support' || ctx.mode === 'repair');
@@ -824,13 +834,14 @@ export function createInterventionPolicy(config = {}) {
     }
 
     const since = now() - lastAt;
-    if (lastAt !== 0 && since < budget.minGapMs * cardFactor(cardType) * quietGap()) {
+    if (lastAt !== 0 && since < budget.minGapMs * cardFactor(cardType) * (isCheck ? checkGap() : quietGap())) {
       return deny(`only ${Math.round(since / 1000)}s since the last interruption`);
     }
 
     const { raiseConfidenceAfter, stopAskingAfter } = effectiveBackoff();
-    if (consecutiveDismissals >= stopAskingAfter) {
-      return deny(`declined ${consecutiveDismissals} questions in a row — holding off until answered`);
+    const declinedInARow = isCheck ? checkConsecutive : consecutiveDismissals;
+    if (declinedInARow >= stopAskingAfter) {
+      return deny(`declined ${declinedInARow} questions in a row — holding off until answered`);
     }
     // No confidence signal exists for a retention candidate (it isn't
     // derived from a classified reading state), so the raised-bar half of
@@ -840,8 +851,8 @@ export function createInterventionPolicy(config = {}) {
     // on retention specifically (evaluate()'s own 'ask' path is unaffected)
     // once the reader is visibly declining questions, rather than only
     // acting at the hard stop.
-    if (consecutiveDismissals >= raiseConfidenceAfter) {
-      return deny(`${consecutiveDismissals} consecutive dismissals — holding off retention until answered`);
+    if (declinedInARow >= raiseConfidenceAfter) {
+      return deny(`${declinedInARow} consecutive dismissals — holding off retention until answered`);
     }
 
     // Step 9A: same active-card gate as evaluate()'s own 'ask' path, same
@@ -983,11 +994,23 @@ export function createInterventionPolicy(config = {}) {
     return null;
   }
 
+  /* A scheduled check (carousel probe, return check) was closed without an answer. Same two steps as recordDismissal,
+   * counted apart: detector cards do not reduce checks and closed checks do not reduce detector cards. */
+  function recordCheckDismissal() {
+    checkConsecutive += 1;
+    checkDismissals += 1;
+    if (checkStage === 1) { checkStage = 2; return 'stopped'; }
+    if (checkStage === 0 && (checkConsecutive >= effectiveBackoff().raiseConfidenceAfter || checkDismissals >= READING_DISMISSALS_TO_REDUCE)) {
+      checkStage = 1; return 'reduced';
+    }
+    return null;
+  }
+
   /* The reader paused cards (the card's snooze control). The first snooze on a page means fewer cards once it ends;
    * a snooze when cards are already reduced means none on this page. */
   function recordSnooze() {
     if (quietStage === 0) { quietStage = 1; return 'reduced'; }
-    if (quietStage === 1) { quietStage = 2; return 'stopped'; }
+    if (quietStage === 1) { quietStage = 2; snoozeStopped = true; return 'stopped'; }
     return null;
   }
 
@@ -1016,8 +1039,9 @@ export function createInterventionPolicy(config = {}) {
    * which falls into the same "ungraded" branch as an explicit `null`:
    * dismissal backoff still resets exactly as before, neither new counter
    * moves. */
-  function recordAnswered(correct) {
-    consecutiveDismissals = 0;
+  function recordAnswered(correct, opts = {}) {
+    // Answering a scheduled check shows the reader is willing to answer checks; it says nothing about the detector's cards.
+    if (opts && opts.check) checkConsecutive = 0; else consecutiveDismissals = 0;
     if (correct === true) {
       consecutiveIncorrectAnswers = 0;
       lastAnswerCorrect = true;
@@ -1036,6 +1060,7 @@ export function createInterventionPolicy(config = {}) {
     record,
     recordCoverage,
     recordDismissal,
+    recordCheckDismissal,
     recordSnooze,
     recordAnswered,
     setAdaptation,
@@ -1046,6 +1071,7 @@ export function createInterventionPolicy(config = {}) {
       remaining: sessionCap() === Infinity ? Infinity : Math.max(0, sessionCap() - count),
       paragraphsRead, msRead,
       consecutiveDismissals, readingDismissals, quietStage,
+      checkStage, checkDismissals, snoozeStopped,
       // Step 8.
       consecutiveIncorrectAnswers, lastAnswerCorrect,
     }),
@@ -1053,6 +1079,7 @@ export function createInterventionPolicy(config = {}) {
       lastAt = 0; count = 0; seenParagraphs.clear();
       paragraphsRead = 0; msRead = 0; consecutiveDismissals = 0;
       readingDismissals = 0; quietStage = 0;
+      checkConsecutive = 0; checkDismissals = 0; checkStage = 0; snoozeStopped = false;
       consecutiveIncorrectAnswers = 0; lastAnswerCorrect = null;
     },
   };

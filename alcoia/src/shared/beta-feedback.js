@@ -65,7 +65,8 @@ export function createBetaFeedback(opts = {}) {
   // How the reader treated the cards on this page, for the "how often" question. Counts only.
   function noteClosed() { closed += 1; }
   function noteSnooze() { snoozes += 1; }
-  function noteQuietStage(stage) { if (stage === 'reduced' || stage === 'stopped') quietStage = stage; }
+  // The scheduled checks keep their own back-off; the server's closed list takes only the detector's stage, so theirs is not sent.
+  function noteQuietStage(stage, checks) { if (checks) return; if (stage === 'reduced' || stage === 'stopped') quietStage = stage; }
   const interruptionCounts = () => ({ cardsShown: cards.length, cardsClosed: closed, snoozes, quietStage });
 
   function noteCard(id, { type, policyAction, unitId, text } = {}) {

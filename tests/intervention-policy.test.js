@@ -1298,7 +1298,7 @@ describe('evaluateRetentionCandidate with kind "probe" (scheduled quick check)',
     expect(p.evaluateRetentionCandidate({ paragraphKey: 'b', kind: 'probe' }).allow).toBe(false); // gap
     clock.advance(4 * 60 * 1000);
     expect(p.evaluateRetentionCandidate({ paragraphKey: 'b', kind: 'probe', questionCardVisible: true }).allow).toBe(false);
-    p.recordDismissal(); p.recordDismissal();
+    p.recordCheckDismissal(); p.recordCheckDismissal();
     expect(p.evaluateRetentionCandidate({ paragraphKey: 'b', kind: 'probe' }).allow).toBe(false);
   });
 });
