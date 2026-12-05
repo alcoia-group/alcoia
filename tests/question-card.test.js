@@ -1165,3 +1165,22 @@ describe('"I know this"', () => {
     expect(ui2.root.querySelector('.sra-q-known')).toBeNull();
   });
 });
+
+describe('showExplanation() everyday example', () => {
+  it('shows an everyday example apart, under its own label, and keeps it out of the explanation', () => {
+    const ui = fakeUIWithKind();
+    const card = createQuestionCard({ ui, esc, responseSignals: createResponseSignals() });
+    card.showExplanation('explain', 'Water moves toward the saltier side.\n\nAn everyday example, not from your reading: Salted cucumber goes limp. <b>x</b>', {});
+    const box = ui.root.querySelector('.sra-q-everyday');
+    expect(box).not.toBeNull();
+    expect(box.textContent).toContain('An everyday example, not from your reading');
+    expect(box.textContent).toContain('Salted cucumber goes limp.');
+    expect(box.querySelector('b')).toBeNull();
+    expect(ui.root.querySelector('.sra-explain-text').textContent).not.toContain('cucumber');
+  });
+  it('has no example box for an ordinary explanation', () => {
+    const ui = fakeUIWithKind();
+    createQuestionCard({ ui, esc, responseSignals: createResponseSignals() }).showExplanation('explain', 'A plain explanation of the idea.', {});
+    expect(ui.root.querySelector('.sra-q-everyday')).toBeNull();
+  });
+});

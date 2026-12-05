@@ -121,6 +121,9 @@
     // /api/check-answer for the free-text levels). A server that does not know a level answers with recognition
     // questions and says so (levelHonoured: false), which host.js records rather than hides, so an older server is safe.
     QUESTION_LEVELS_SUPPORTED: ['recognition', 'free_recall', 'scenario', 'adversarial'],
+    // Beta trial: the "everyday example" way of explaining (alcoiaServer src/ai/connection-check.js). Off until the trial
+    // starts; the server must also have FEATURE_CONNECTION_EXAMPLES=on, otherwise it uses the ordinary prompt.
+    CONNECTION_EXAMPLES: false,
     // The learner's own adaptive profile, portable across devices (GET the derived adaptation, POST count deltas).
     LEARNER_POLICY_PROFILE_URL: BACKEND_ORIGIN + '/api/learner-memory/policy-profile',
     LEARNER_POLICY_EVENTS_URL: BACKEND_ORIGIN + '/api/learner-memory/policy-events',
