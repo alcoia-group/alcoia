@@ -1629,6 +1629,8 @@ export async function createHost(deps) {
    * does dismissing this card. */
   function showQuizOffer(result) {
     if (!s().assistantEnabled) return;
+    // The workspace has no quiz page (that page is the extension's own); it ends a reading with Explain it back instead.
+    if (globalThis.__ALCOIA_PLATFORM__?.noQuizOffer) return;
     // The end-of-reading offer is a check, not detection: it follows the checks' own back-off (or an explicit snooze), not the detector's.
     try { const st = orchestratorRef?.interventionPolicy.stats(); if (st && (st.checkStage >= 2 || st.snoozeStopped)) { maybeAskBeta(); return; } } catch (e) {}
     const fingerprint = 'quiz-offer-' + (result.key || 'doc');
