@@ -864,6 +864,7 @@
 
 /* The card says it is about the sentence marked on the page (key-terms.js centralSentence). */
 .sra-q-about { font-size: 12px; opacity: .75; margin-bottom: 4px; }
+.sra-q-everyday { margin-top: 10px; padding: 8px 10px; border: 1px solid rgba(0,0,0,.12); border-radius: 6px; }
 
 /* BETA-FEEDBACK (start): the beta question card. Remove this block when the beta ends. */
 .sra-beta-tag { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: #6b5a8e; margin-bottom: 6px; }

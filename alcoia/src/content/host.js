@@ -717,7 +717,7 @@ export async function createHost(deps) {
       // paragraph that has already had help: never the same layout again while another is left.
       const failed = unitId ? transferTracker?.avoidStyleFor(unitId) : null;
       const avoid = [failed, ...helpUsedOn(paragraphKey)].filter(Boolean);
-      return styleModule ? styleModule.chooseStyle(list, Math.random, { ...(avoid.length ? { avoid } : {}), ...(prefer ? { prefer } : {}) }) : null;
+      return styleModule ? styleModule.chooseStyle(list, Math.random, { names: styleModule.styleNamesFor?.(self.ALCOIA_CONFIG), ...(avoid.length ? { avoid } : {}), ...(prefer ? { prefer } : {}) }) : null;
     } catch (e) { return null; }
   }
   function noteStyleShown(mode, style, paragraphKey) {
