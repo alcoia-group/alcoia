@@ -50,3 +50,6 @@ The smooth-reading carousel probe and the return check are not detection, so the
 
 ## 5 December 2026: everyday examples behind a switch
 A new way of explaining, `connection` (`shared/explanation-style.js`): the explanation stays on the passage and one everyday situation the passage's idea explains comes after it. The server checks the example (does the idea explain it, does it add a fact to take on trust) and labels it; the card shows it in its own box under "An everyday example, not from your reading" (`card.everyday`, 12 languages; `.sra-q-everyday`). Two switches, both off: `ALCOIA_CONFIG.CONNECTION_EXAMPLES` here (with it off `chooseStyle` never picks the style, even when the learner's profile ranks it first) and `FEATURE_CONNECTION_EXAMPLES` on the server. A beta trial, not a default. Tests: `tests/connection-style.test.js`, the everyday-example block in `tests/question-card.test.js`; suite 2052 pass, lint clean. Not checked in a browser or against a real model.
+
+## 23 December 2026: sign-out ends the server session
+`session.clearSession()` calls `ALCOIA_CONFIG.SIGN_OUT_URL` with the stored token before removing it, best effort, so sign-out works offline. Unit test only, not tried in a browser.

@@ -174,6 +174,12 @@ export function createSessionManager(opts = {}) {
    * asked to leave, not to be told whether they were signed in first. */
   async function clearSession() {
     if (!storage) return;
+    // Revoke on the server too, best effort: signing out must work offline.
+    const url = opts.signOutUrl || globalThis.ALCOIA_CONFIG?.SIGN_OUT_URL;
+    const stored = (await storageGet({ [STORAGE_KEY]: null }))[STORAGE_KEY];
+    if (url && fetchImpl && stored?.token) {
+      Promise.resolve(fetchImpl(url, { method: 'POST', headers: { Authorization: `Bearer ${stored.token}` } })).catch(() => {});
+    }
     await storageRemove(STORAGE_KEY);
   }
 

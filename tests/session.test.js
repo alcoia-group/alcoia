@@ -230,6 +230,16 @@ describe('clearSession — sign-out', () => {
     expect(await m.getSession()).toBeNull();
   });
 
+  it('revokes the token on the server, and still signs out if that fails', async () => {
+    const storage = fakeStorage({ [STORAGE_KEY]: { token: 't', email: 'a@b.com', expiresAt: 9_999_999_999_999 } });
+    const fetchImpl = vi.fn(async () => { throw new Error('offline'); });
+    const m = createSessionManager({ storage, fetchImpl, signOutUrl: 'https://api.alcoia.invalid/api/auth/sign-out' });
+
+    await m.clearSession();
+    expect(fetchImpl).toHaveBeenCalledWith('https://api.alcoia.invalid/api/auth/sign-out', { method: 'POST', headers: { Authorization: 'Bearer t' } });
+    expect(storage._dump()[STORAGE_KEY]).toBeUndefined();
+  });
+
   it('is a no-op, not a throw, when nothing was stored', async () => {
     const m = createSessionManager({ storage: fakeStorage() });
     await expect(m.clearSession()).resolves.toBeUndefined();
