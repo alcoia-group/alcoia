@@ -73,11 +73,11 @@ function ensureStyle(doc) {
   const style = doc.createElement('style');
   style.id = 'alcoia-key-term-style';
   style.textContent = `
-mark.${CLASS}{background:rgba(163,177,163,.45);color:inherit;border-radius:3px;padding:0 1px;cursor:pointer;position:relative;box-decoration-break:clone;-webkit-box-decoration-break:clone}
-mark.${CLASS}:hover,mark.${CLASS}:focus-visible{background:rgba(163,177,163,.25);outline:1px dashed rgba(90,110,90,.8);outline-offset:1px}
-mark.${CLASS}:hover::after,mark.${CLASS}:focus-visible::after{content:"\\00d7";position:absolute;top:-.7em;right:-.6em;font:600 11px/14px system-ui,sans-serif;width:14px;height:14px;text-align:center;border-radius:50%;background:#333;color:#fff}
-mark.${CLASS}-sentence{background:rgba(201,190,232,.40)}
-mark.${CLASS}-sentence:hover{background:rgba(201,190,232,.22)}
+mark.${CLASS}{background:rgba(169,211,193,.55);color:inherit;border-radius:2px;padding:0 1px;cursor:pointer;position:relative;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+mark.${CLASS}:hover,mark.${CLASS}:focus-visible{background:rgba(169,211,193,.3);outline:1px dashed #1F5A47;outline-offset:1px}
+mark.${CLASS}:hover::after,mark.${CLASS}:focus-visible::after{content:"\\00d7";position:absolute;top:-.7em;right:-.6em;font:600 11px/14px system-ui,sans-serif;width:14px;height:14px;text-align:center;border-radius:50%;background:#14342A;color:#fff}
+mark.${CLASS}-sentence{background:rgba(220,207,240,.6)}
+mark.${CLASS}-sentence:hover{background:rgba(220,207,240,.35)}
 @media (prefers-reduced-motion:no-preference){mark.${CLASS}{transition:background .15s}}`;
   (doc.head || doc.documentElement).appendChild(style);
 }

@@ -24,7 +24,7 @@ is no longer one of them, it was deleted along with the rest of the gaze path . 
 | `src/libs/pdfjs/pdf.worker.min.js` | Apache-2.0 | 2023 Mozilla Foundation |
 | `src/libs/jszip.min.js` | MIT or GPLv3 (dual); bundles pako (MIT) | Stuk |
 | `src/libs/fonts/literata-*.woff2` | **SIL OFL 1.1**, `OFL-Literata.txt` alongside | 2017 The Literata Project Authors |
-| `src/libs/fonts/plus-jakarta-sans-*.woff2` | **SIL OFL 1.1**, `OFL-PlusJakartaSans.txt` alongside | 2020 The Plus Jakarta Sans Project Authors |
+| `src/libs/fonts/atkinson-next-*.woff2` | **SIL OFL 1.1**, `OFL-AtkinsonHyperlegibleNext.txt` alongside | 2020-2024 The Atkinson Hyperlegible Next Project Authors |
 | `src/libs/wordfreq/google-10000-english.txt` | Public domain (source texts, via Project Gutenberg) | Frequencies computed by this project, see below |
 | `src/libs/wordfreq/common-words-{fr,es,de,pt,it}.js` | **CC BY-SA 4.0** (share-alike, attribution) | Hermit Dave, FrequencyWords 2018, counted over OpenSubtitles; the top 5,000 words per language, see below |
 
@@ -86,7 +86,7 @@ sample passages before this replaced anything, not assumed. For the plain, ordin
 with contemporary technical jargon will now score as somewhat harder/rarer than it would have
 under the old list. This is the honest cost of a public-domain-only source, not an oversight.
 
-Two fonts are bundled: **Literata** (reading voice) and **Plus Jakarta Sans** (UI voice), latin and latin-ext subsets, roman and italic, variable weight. Both are SIL
+Two fonts are bundled: **Literata** (reading voice) and **Atkinson Hyperlegible Next** (UI voice), latin and latin-ext subsets, roman and italic, variable weight. Both are SIL
 OFL 1.1, which permits bundling and redistribution provided the licence travels with the
 binaries and the Reserved Font Names are not applied to modified copies. Neither has been
 modified. Both licences ship in `src/libs/fonts/`. **Any further font binary must arrive with

@@ -144,7 +144,7 @@ No accuracy percentage for detection appears in shipped code, UI copy or documen
 
 ## Type and colour
 
-- Fonts: Literata (reading) and Plus Jakarta Sans (UI), bundled under SIL OFL 1.1. Nothing is
+- Fonts: Literata (reading) and Atkinson Hyperlegible Next (UI), bundled under SIL OFL 1.1. Nothing is
   fetched from a third party at runtime.
 - Palette: warm paper, matte, never pure white, never pure black.
 - One reserved colour (a muted sage) is used exclusively for content the *system itself* produced,
