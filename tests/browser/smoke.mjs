@@ -1605,8 +1605,8 @@ try {
       attempted: true,
       noTlDrText: !(await expandedPage.evaluate(() => document.body.textContent.includes('TL;DR'))),
       noEmDash: !(await expandedPage.evaluate(() => document.body.textContent.includes('—'))),
-      usesJakarta: (await expandedPage.evaluate(() =>
-        getComputedStyle(document.body).fontFamily)).includes('Jakarta'),
+      usesAtkinson: (await expandedPage.evaluate(() =>
+        getComputedStyle(document.body).fontFamily)).includes('Atkinson'),
     };
     await expandedPage.close();
   }

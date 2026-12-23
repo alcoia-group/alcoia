@@ -463,6 +463,33 @@ export function createUIController(deps = {}) {
       root.insertBefore(h, root.firstChild);
       attachDrag(root, h);
     }
+    keepWhole(root);
+  }
+
+  // A card grows after it is placed: the "how sure are you" step, the verdict, an explanation. This keeps what was just
+  // added in view inside the card (never scrolling past the verdict) and keeps the card itself inside the window.
+  function keepWhole(root) {
+    const body = root.querySelector('.sra-popup-body');
+    if (!body || body._keptWhole) return;
+    body._keptWhole = true;
+    if (typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => {
+        const last = body.lastElementChild;
+        if (!last) return;
+        const from = body.offsetTop;
+        const verdict = body.querySelector('.sra-q-result');
+        let to = last.offsetTop + last.offsetHeight - from - body.clientHeight;
+        if (verdict) to = Math.min(to, verdict.offsetTop - from - 8);
+        if (to > body.scrollTop) body.scrollTop = to;
+      }).observe(body, { childList: true, subtree: true });
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => {
+        const r = root.getBoundingClientRect();
+        const spill = r.bottom - (window.innerHeight - 8);
+        if (spill > 0 && r.top > 8) root.style.top = Math.max(8, r.top - spill) + 'px';
+      }).observe(root);
+    }
   }
 
   // At the next read: draw the cards the reader pinned last time. `restoreQuestion(restore, entry)` is supplied by the
@@ -792,7 +819,7 @@ export function createUIController(deps = {}) {
       if (kind !== 'question' || !el?.isConnected) continue;
       const p = document.createElement('p');
       p.className = 'sra-then-now';
-      p.style.cssText = 'margin:10px 0 0;font:14px/1.45 Georgia,serif;color:inherit;opacity:.8';
+      p.style.cssText = 'margin:10px 0 0;font:14px/1.45 var(--alc-ui,sans-serif);color:inherit;opacity:.8';
       p.textContent = text;
       el.appendChild(p);
       return true;
@@ -839,17 +866,27 @@ export function applyDarkMode(enabled) {
   s.id = ID;
   s.textContent = `
       :root {
-        --alc-paper:     #171B19 !important;
-        --alc-surface:   rgba(23,27,25,0.97) !important;
-        --alc-border:    rgba(160,200,180,0.13) !important;
-        --alc-border-2:  rgba(183,159,224,0.30) !important;
-        --alc-text:      #E6E3DB !important;
-        --alc-muted:     #9A958B !important;
-        --alc-faint:     #767066 !important;
+        --alc-paper:     #10241D !important;
+        --alc-surface:   #10241D !important;
+        --alc-sunk:      #183128 !important;
+        --alc-strip:     #3A2E50 !important;
+        --alc-action:    #DCCFF0 !important;
+        --alc-action-ink:#14342A !important;
+        --alc-right:     #6FD39B !important;
+        --alc-right-sf:  #17442C !important;
+        --alc-miss:      #FF9AA0 !important;
+        --alc-miss-sf:   #56232A !important;
+        --alc-sage-sf:   #1F4436 !important;
+        --alc-sage-2:    #A9D3C1 !important;
+        --alc-border:    rgba(220,207,240,0.24) !important;
+        --alc-border-2:  rgba(201,180,236,0.45) !important;
+        --alc-text:      #F3EEFA !important;
+        --alc-muted:     #C9D3D0 !important;
+        --alc-faint:     #A3B5AE !important;
         --alc-accent:    #B79FE0 !important;
-        --alc-accent-2:  #CDBBEE !important;
+        --alc-accent-2:  #DCCFF0 !important;
         --alc-accent-sf: rgba(183,159,224,0.12) !important;
-        --alc-warn:      #D9A94E !important;
+        --alc-warn:      #C9D3D0 !important;
         --alc-shadow:
           0 0 0 1px rgba(160,200,180,0.13),
           0 12px 32px -8px rgba(0,0,0,0.6) !important;
