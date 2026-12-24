@@ -133,6 +133,7 @@ export async function createHost(deps) {
     });
   }
   let submitOutcome = () => {};
+  let submitReason = () => {};
   if (assignmentId && getSession) {
     // Routes through background.js instead of fetching directly — a
     // content-script fetch to server.alcoia.app carries the host page's
@@ -146,6 +147,7 @@ export async function createHost(deps) {
       outcomesUrl: `${self.ALCOIA_CONFIG.ASSIGNMENTS_URL}/${encodeURIComponent(assignmentId)}/outcomes`,
       fetchImpl: proxyFetchModule.backgroundFetchImpl,
     });
+    submitReason = (fields) => { outcomesManager.submitReason(fields).catch(() => {}); };
     submitOutcome = (fields) => {
       // A session-recall review question (host.js's runSessionRecall, not
       // handleAsk) has no reliable numeric index — session-recall.js
@@ -167,62 +169,8 @@ export async function createHost(deps) {
     };
   }
 
-  // ── Scroll-kinematics reporting (item DC-1a) ────────────────────────────
-  // Identical gate to submitOutcome above, for the identical reason: the
-  // real server endpoint (confirmed by reading alcoiaServer's
-  // src/http/routes/scroll-sessions.js directly, not assumed) requires a
-  // real assignmentId and an active seat in that assignment's class — there
-  // is no server-side path for a general "any signed-in reader" corpus, so
-  // this stays a no-op for every ordinary content.js page exactly the way
-  // submitOutcome already does, unchanged from before this item. Called once
-  // per session, at unload (content.js's/viewer.js's own beforeunload
-  // handler), never mid-session — see kinematics.js's own header for why
-  // that specific moment needs keepalive:true, unlike submitOutcome's calls.
-  let submitKinematics = () => {};
-  if (assignmentId && getSession) {
-    // Same routing reason as submitOutcome above. Note: kinematics.js's own
-    // { keepalive: true } on its fetchImpl call is what mattered when this
-    // ran as a real content-script fetch at beforeunload; now that the
-    // actual network request happens inside background.js's own fetch()
-    // (a separate context, not tied to this tab's lifecycle), keepalive is
-    // inert there but harmless — the property this call still depends on,
-    // chrome.runtime.sendMessage() being dispatched before the page
-    // unloads, holds the same way it does for every other message this
-    // content script already sends unconditionally at unload.
-    const proxyFetchModule = await loadModule('src/shared/proxy-fetch.js');
-    const kinematicsModule = await loadModule('src/shared/kinematics.js');
-    const kinematicsManager = kinematicsModule.createKinematicsManager({
-      getSession,
-      kinematicsUrl: self.ALCOIA_CONFIG.KINEMATICS_URL,
-      fetchImpl: proxyFetchModule.backgroundFetchImpl,
-    });
-    submitKinematics = (kinematics) => {
-      kinematicsManager.submit({ assignmentId, kinematics }).catch(() => {});
-    };
-  }
-
-  // ── Explanation-event reporting (item DC-2 follow-up) ───────────────────
-  // Identical gate to submitOutcome/submitKinematics above, for the
-  // identical reason (confirmed by reading alcoiaServer's
-  // src/http/routes/explanation-events.js directly): the real endpoint
-  // requires a real assignmentId and an active class seat, so this stays a
-  // no-op for every ordinary content.js page. Fires mid-session, right
-  // after an explanation is shown (content.js's own call site) — never at
-  // unload, so no keepalive needed, unlike submitKinematics.
-  let reportExplanationEvent = () => {};
-  if (assignmentId && getSession) {
-    // Same routing reason as submitOutcome above.
-    const proxyFetchModule = await loadModule('src/shared/proxy-fetch.js');
-    const explanationEventsModule = await loadModule('src/shared/explanation-events.js');
-    const explanationEventsManager = explanationEventsModule.createExplanationEventsManager({
-      getSession,
-      explanationEventsUrl: `${self.ALCOIA_CONFIG.ASSIGNMENTS_URL}/${encodeURIComponent(assignmentId)}/explanation-events`,
-      fetchImpl: proxyFetchModule.backgroundFetchImpl,
-    });
-    reportExplanationEvent = (selectionType, paragraphIndex) => {
-      explanationEventsManager.submit({ selectionType, paragraphIndex }).catch(() => {});
-    };
-  }
+  // Scroll-motion summaries and "this reader opened an explanation of an equation" events used to be sent from here. Nothing
+  // ever read them, so they are no longer collected (24 December 2026, data minimisation).
 
   // ── Intervention reporting (intelligence-architecture audit, step 5) ────
   // Identical gate to submitOutcome/reportExplanationEvent above, for the
@@ -1412,7 +1360,9 @@ export async function createHost(deps) {
     // same reportSelfState() affordances 1/2 already call — one signal
     // pathway, three ways to reach it.
     onSelfReport: reportSelfState,
-    fetchExplanation: (spanText, extra = {}) => fetchSummary(spanText, 'explain_more', '', { misconception: extra.misconception }),
+    fetchExplanation: (spanText, extra = {}) => fetchSummary(spanText, 'explain_more', '', { misconception: extra.misconception, style: extra.style }),
+    // Sent after the answer itself, which is already recorded: one of three words, assigned readings only.
+    onReason: (record, reason) => submitReason({ questionId: record.questionId, interventionId: record.interventionId, reason }),
     fetchGrading, // item 43 — free_recall/scenario only; question-card.js itself never calls this for recognition or adversarial
     onAnswered: (record) => {
       let answeredCard = null;
@@ -2681,14 +2631,6 @@ export async function createHost(deps) {
     // receipt, the simulate/manual AI-trigger path) need it directly, not
     // just through orchestrator.js's view of `host`.
     sessionTracker,
-    // Item DC-1a — content.js's/viewer.js's own beforeunload handler calls
-    // this directly, the same top-level-exposure reason as sessionTracker
-    // just above. Always safe to call unconditionally: a no-op unless this
-    // host was constructed with assignmentId+getSession (see above).
-    submitKinematics,
-    // Item DC-2 follow-up — same top-level exposure, same "always safe to
-    // call unconditionally" reason as submitKinematics just above.
-    reportExplanationEvent,
     // Step 27 — owned here (the timer is created here), so the ability to
     // stop it belongs here too, the same "unreachable otherwise" reasoning
     // orchestrator.js's own stop() already states for its idleTimer. Not

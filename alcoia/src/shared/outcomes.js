@@ -206,5 +206,20 @@ export function createOutcomesManager(opts = {}) {
     }
   }
 
-  return { submit };
+  /* Why the reader was sure of a wrong answer ('mixed' | 'before' | 'misread'), added to the answer they just gave. */
+  async function submitReason({ questionId, interventionId, reason } = {}) {
+    if (!questionId || !['mixed', 'before', 'misread'].includes(reason)) return { ok: false, error: 'invalid_reason' };
+    const session = await getSession();
+    if (!session?.token || !outcomesUrl || !fetchImpl) return { ok: false, error: 'no_session' };
+    try {
+      const resp = await fetchImpl(`${outcomesUrl}/reason`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ question_id: questionId, ...(interventionId ? { intervention_id: interventionId } : {}), reason }),
+      });
+      return { ok: resp.ok === true };
+    } catch (e) { return { ok: false, error: 'network_error' }; }
+  }
+
+  return { submit, submitReason };
 }

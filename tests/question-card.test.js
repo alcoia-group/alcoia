@@ -223,7 +223,7 @@ describe('a wrong answer', () => {
     rate(ui.root, null);
     await vi.waitFor(() => expect(fetchExplanation).toHaveBeenCalledWith(QUESTION.span));
 
-    await vi.waitFor(() => expect(ui.root.querySelector('.sra-q-explain')?.textContent).toBe('more detail'));
+    await vi.waitFor(() => expect(ui.root.querySelector('.sra-q-explain')?.textContent).toMatch(/^more detail/));
   });
 });
 
@@ -1190,60 +1190,52 @@ describe('showExplanation() everyday example', () => {
   });
 });
 
-describe('say it first: one line from the reader before the right answer is shown', () => {
+describe('what made you pick that one: asked only when the reader was sure and wrong', () => {
   const make = (over = {}) => {
     const ui = fakeUI();
-    const onAnswered = vi.fn();
+    const onAnswered = vi.fn(); const onReason = vi.fn();
     const fetchExplanation = vi.fn(async () => 'The longer explanation.');
-    const card = createQuestionCard({ ui, esc, responseSignals: createResponseSignals(), onAnswered, onDismissed: () => {}, fetchExplanation, ...over });
-    return { ui, card, onAnswered, fetchExplanation };
+    const card = createQuestionCard({ ui, esc, responseSignals: createResponseSignals(), onAnswered, onReason, onDismissed: () => {}, fetchExplanation, ...over });
+    const missSure = () => { card.show(QUESTION); pick(ui.root, 1); rateOnly(ui.root, 'high'); };
+    return { ui, card, onAnswered, onReason, fetchExplanation, missSure };
   };
+  const tap = (ui, r) => ui.root.querySelector(`[data-reason="${r}"]`).click();
 
-  it('shows that the choice was wrong, but not which one is right, until the reader asks', () => {
-    const { ui, card, onAnswered } = make();
-    card.show(QUESTION);
-    pick(ui.root, 1);
-    rateOnly(ui.root, 'high');
-    expect(onAnswered).toHaveBeenCalledTimes(1); // the answer is already recorded; the line changes nothing about it
+  it('records the answer first, and does not say which option is right until the reader goes on', () => {
+    const { ui, onAnswered, fetchExplanation, missSure } = make();
+    missSure();
+    expect(onAnswered).toHaveBeenCalledTimes(1);
     expect(ui.root.querySelector('.sra-q-correct')).toBeNull();
-    expect(ui.root.querySelector('.sra-q-span')).toBeNull();
-    expect(ui.root.querySelector('.sra-q-option[data-index="1"]').classList.contains('sra-q-wrong')).toBe(true);
+    expect(fetchExplanation).not.toHaveBeenCalled(); // no model call is spent while asking
     ui.root.querySelector('.sra-q-say-show').click();
     expect(ui.root.querySelector('.sra-q-correct')).toBeTruthy();
-    expect(ui.root.querySelector('.sra-q-said')).toBeNull(); // nothing written, nothing shown
   });
 
-  it('puts the reader\'s own words beside the explanation, escaped, and hands them to nobody', async () => {
-    const { ui, card, onAnswered, fetchExplanation } = make();
-    card.show(QUESTION);
-    pick(ui.root, 1);
-    rateOnly(ui.root, null);
-    ui.root.querySelector('.sra-q-say-input').value = '<b>I mixed up</b> the two';
-    ui.root.querySelector('.sra-q-say-show').click();
-    const said = ui.root.querySelector('.sra-q-said');
-    expect(said.textContent).toContain('<b>I mixed up</b> the two');
-    expect(said.querySelector('b')).toBeNull();
-    await vi.waitFor(() => expect(ui.root.querySelector('.sra-q-explain')?.textContent).toContain('longer explanation'));
-    expect(JSON.stringify([onAnswered.mock.calls, fetchExplanation.mock.calls])).not.toContain('mixed up');
+  it('the reason picks the help: a misreading needs no model at all, a mix-up gets the side-by-side', async () => {
+    let m = make(); m.missSure(); tap(m.ui, 'misread');
+    expect(m.fetchExplanation).not.toHaveBeenCalled();
+    expect(m.ui.root.querySelector('.sra-q-span')).toBeTruthy();
+    expect(m.onReason.mock.calls[0][1]).toBe('misread');
+    m = make(); m.missSure(); tap(m.ui, 'mixed');
+    expect(m.fetchExplanation.mock.calls[0][1]).toEqual({ style: 'contrast' });
+    m = make(); m.missSure(); m.ui.root.querySelector('.sra-q-say-show').click();
+    expect(m.onReason).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(m.ui.root.textContent).toContain('Written by AI and can be wrong.'));
   });
 
-  it('is not asked after a guess, a right answer or a quick check', () => {
-    for (const [index, conf, context] of [[1, 'guess', {}], [0, 'high', {}], [1, undefined, { carousel: { index: 0, total: 1, onNext: () => {}, onStop: () => {} } }]]) {
+  it('is not asked when the reader was unsure, guessing, right, or in a quick check', () => {
+    for (const [index, conf, context] of [[1, 'low', {}], [1, null, {}], [1, 'guess', {}], [0, 'high', {}], [1, undefined, { carousel: { index: 0, total: 1, onNext: () => {}, onStop: () => {} } }]]) {
       const { ui, card } = make();
       card.show(QUESTION, context);
       pick(ui.root, index);
-      if (conf) rateOnly(ui.root, conf);
+      if (conf !== undefined) rateOnly(ui.root, conf);
       expect(ui.root.querySelector('.sra-q-say')).toBeNull();
-      expect(ui.root.querySelector('.sra-q-correct')).toBeTruthy();
     }
   });
 
-  it('stops asking a reader who passed it by twice in a row', () => {
-    const { ui, card } = make();
-    for (let i = 0; i < 2; i += 1) { card.show(QUESTION); pick(ui.root, 1); rateOnly(ui.root, null); ui.root.querySelector('.sra-q-say-show').click(); }
-    card.show(QUESTION);
-    pick(ui.root, 1);
-    rateOnly(ui.root, null);
+  it('is asked at most twice on a page', () => {
+    const { ui, missSure } = make();
+    missSure(); tap(ui, 'before'); missSure(); tap(ui, 'before'); missSure();
     expect(ui.root.querySelector('.sra-q-say')).toBeNull();
     expect(ui.root.querySelector('.sra-q-correct')).toBeTruthy();
   });
@@ -1263,6 +1255,12 @@ describe('an explanation written by a person', () => {
     const a = ui.root.querySelector('a');
     expect(a.getAttribute('rel')).toBe('noopener noreferrer');
     expect(a.target).toBe('_blank');
+  });
+
+  it('shows the site icon only as image data, never as an address on that site', () => {
+    const { ui, card } = make();
+    card.showSource({ ...SOURCE, icon: 'data:image/png;base64,AAAA' });
+    expect(ui.root.querySelector('.sra-source-icon').src).toMatch(/^data:image/);
   });
 
   it('an instructor\'s own words say so and need no link', () => {

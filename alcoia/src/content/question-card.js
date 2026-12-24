@@ -103,9 +103,13 @@ function wireHelped(root, context, L, dismiss) {
   root.querySelector('.sra-q-helped-no').onclick = () => answer(false);
 }
 
-/* "Say it first": before the right answer is shown, the reader who missed it may put into one line what made them choose.
- * Meeting the explanation with their own reasoning already in words is the point, so the right option is not marked yet.
- * Optional: one press shows the answer with the box empty. The line is never sent, stored or graded. */
+/* "What made you pick that one?": asked only when the reader was SURE and wrong, before the right answer is shown. Three
+ * taps, or "Just show me". The tap decides what comes next, so it costs no extra model call and often saves one:
+ *   mixed    I mixed up two ideas       -> the explanation that sets the two side by side
+ *   before   It is what I already thought -> the explanation that answers that belief
+ *   misread  I misread the text         -> the sentence itself; no explanation is requested at all
+ * In an assigned reading the reason (one of these three words) goes with the answer, so the class view can say why. */
+export const WRONG_REASONS = ['mixed', 'before', 'misread'];
 function askWhy(root, question, chosen, confidence, esc, lang, onDone) {
   for (const btn of root.querySelectorAll('.sra-q-option')) {
     btn.disabled = true;
@@ -113,30 +117,25 @@ function askWhy(root, question, chosen, confidence, esc, lang, onDone) {
     if (Number(btn.dataset.index) === chosen) btn.classList.add('sra-q-wrong');
   }
   const body = root.querySelector('.sra-popup-body');
-  if (!body) { onDone(''); return; }
+  if (!body) { onDone(null); return; }
   const step = document.createElement('div');
   step.className = 'sra-q-result sra-q-result-wrong sra-q-say';
   step.innerHTML = `<strong>${esc(calibratedLine(false, confidence, lang) || t('res.notQuite', lang))}</strong>
-    <label class="sra-q-say-label">${esc(t('say.prompt', lang))}
-      <input type="text" class="sra-q-say-input" maxlength="200" autocomplete="off" placeholder="${esc(t('say.hint', lang))}">
-    </label>
-    <button type="button" class="sra-btn sra-btn-primary sra-q-say-show">${esc(t('say.show', lang))}</button>`;
+    <div class="sra-q-say-label">${esc(t('say.prompt', lang))}</div>
+    <div class="sra-q-say-options">${WRONG_REASONS.map((r) => `<button type="button" class="sra-q-say-btn" data-reason="${r}">${esc(t(`say.${r}`, lang))}</button>`).join('')}</div>
+    <button type="button" class="sra-q-say-show">${esc(t('say.show', lang))}</button>`;
   body.appendChild(step);
-  const input = step.querySelector('.sra-q-say-input');
-  const done = () => {
-    const said = String(input?.value ?? '').trim().slice(0, 200);
-    step.remove();
-    onDone(said);
-  };
-  step.querySelector('.sra-q-say-show').onclick = done;
-  // Keys typed here belong to the box, never to the page underneath or alcoia's own shortcuts.
-  input?.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } });
+  const done = (reason) => { step.remove(); onDone(reason); };
+  for (const b of step.querySelectorAll('.sra-q-say-btn')) b.onclick = () => done(b.dataset.reason);
+  step.querySelector('.sra-q-say-show').onclick = () => done(null);
 }
 
 /* Wrong answers are not scolded. The reader gets the correct option marked,
  * the sentence it came from, and an offer of a fuller explanation. */
 export function createQuestionCard(deps = {}) {
-  // "Say it first" is asked after a wrong answer until the reader has passed it by twice in a row on this page.
+  // "What made you pick that one?" is for a wrong answer the reader was sure of, at most twice a page, and not again once
+  // they have passed it by twice in a row.
+  let saidCount = 0;
   let sayPassed = 0;
   const {
     ui,                 // reservePopup / showPopup / closePopup / flashPopup
@@ -147,6 +146,7 @@ export function createQuestionCard(deps = {}) {
     onAnswered,         // (record) => void — hands the signal to the engine
     onDismissed,        // (record) => void
     onKnown,            // (record) => void — "I know this": leaves without a dismissal and without credit
+    onReason,           // (record, reason) => void: why they were sure of a wrong answer (WRONG_REASONS)
     onSnooze,           // (durationMs, label) => void — item 18
     onSelfReport,       // (subtype) => void — item 13a, affordance 3 (active surfacing)
   } = deps;
@@ -442,16 +442,20 @@ export function createQuestionCard(deps = {}) {
         if (record && onAnswered) onAnswered(record);
 
         if (record && !record.correct && !carousel) {
-          // Asked for now, shown after the reader's own line, so saying it first costs no waiting.
-          const fetched = fetchExplanation ? requestExplanation(question, fetchExplanation, record.misconception) : null;
-          const reveal = (said) => {
-            revealAnswer(root, question, selected, confidence, esc, lang, said);
-            if (fetched) offerExplanation(root, fetched, esc, lang);
+          const reveal = (reason) => {
+            revealAnswer(root, question, selected, confidence, esc, lang);
+            // They misread it: the sentence is the explanation, and no model is asked for another one.
+            if (reason === 'misread' || !fetchExplanation) return;
+            offerExplanation(root, requestExplanation(question, fetchExplanation, record.misconception, reason), esc, lang);
           };
-          // A guess has no reasoning behind it to put into words.
-          if (confidence !== 'guess' && sayPassed < 2) {
-            askWhy(root, question, selected, confidence, esc, lang, (said) => { sayPassed = said ? 0 : sayPassed + 1; reveal(said); });
-          } else reveal('');
+          if (confidence === 'high' && saidCount < 2 && sayPassed < 2) {
+            saidCount += 1;
+            askWhy(root, question, selected, confidence, esc, lang, (reason) => {
+              sayPassed = reason ? 0 : sayPassed + 1;
+              if (reason && onReason) { try { onReason(record, reason); } catch (e) { /* never affects the card */ } }
+              reveal(reason);
+            });
+          } else reveal(null);
         } else revealAnswer(root, question, selected, confidence, esc, lang);
 
         finish();
@@ -648,7 +652,7 @@ export function createQuestionCard(deps = {}) {
       </div>
       <div class="sra-popup-body">
         ${context.focusSentence ? `<div class="sra-q-about">${esc(L('card.aboutSentence'))}</div>` : ''}
-        <div class="sra-q-explain sra-explain-text">${context.focusSentence ? esc(text) : renderHighlightedExplanation(text, esc)}</div>
+        <div class="sra-q-explain sra-explain-text" data-ai-generated="true">${context.focusSentence ? esc(text) : renderHighlightedExplanation(text, esc)}</div>
         ${everyday ? `<div class="sra-q-everyday"><div class="sra-q-about">${esc(L('card.everyday'))}</div><div class="sra-q-explain">${esc(everyday)}</div></div>` : ''}
         <div class="sra-q-about sra-q-check">${esc(L('card.checkText'))}</div>
         ${why.html}
@@ -694,7 +698,7 @@ export function createQuestionCard(deps = {}) {
       </div>
       <div class="sra-popup-body">
         <div class="sra-q-about">${esc(L(own ? 'src.instructor' : 'src.label'))}</div>
-        ${source.title ? `<div class="sra-q-text">${esc(source.title)}</div>` : ''}
+        ${source.title ? `<div class="sra-q-text">${source.icon ? `<img class="sra-source-icon" src="${esc(source.icon)}" alt="" width="18" height="18">` : ''}${esc(source.title)}</div>` : ''}
         ${source.body ? `<div class="sra-source-body">${esc(source.body)}</div>` : ''}
         ${source.url ? `<a class="sra-source-link" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(L('src.open', { name: source.sourceName || new URL(source.url).hostname }))}</a>` : ''}
         ${credit ? `<div class="sra-q-about">${esc(credit)}</div>` : ''}
@@ -710,6 +714,8 @@ export function createQuestionCard(deps = {}) {
     const dismiss = () => ui.closePopup(root, fingerprint);
     root.querySelector('.sra-close-btn').onclick = dismiss;
     root.querySelector('.sra-q-skip').onclick = dismiss;
+    const icon = root.querySelector('.sra-source-icon');
+    if (icon) icon.onerror = () => icon.remove(); // a page's own rules may forbid it
     const link = root.querySelector('.sra-source-link');
     if (link) link.addEventListener('click', () => { try { context.onOpen?.(); } catch (e) { /* a count, never needed */ } });
     wireHelped(root, context, L, dismiss);
@@ -738,7 +744,7 @@ export function createQuestionCard(deps = {}) {
  * emphasis. See keyword-highlight.js for why this never runs on the
  * correct-answer branch: it is only ever called from the `!correct` half
  * below. */
-function revealAnswer(root, question, chosen, confidence, esc, lang = 'en', said = '') {
+function revealAnswer(root, question, chosen, confidence, esc, lang = 'en') {
   for (const btn of root.querySelectorAll('.sra-q-option')) {
     const i = Number(btn.dataset.index);
     btn.disabled = true;
@@ -759,7 +765,7 @@ function revealAnswer(root, question, chosen, confidence, esc, lang = 'en', said
   note.className = correct ? 'sra-q-result sra-q-result-correct' : 'sra-q-result sra-q-result-wrong';
   note.innerHTML = correct
     ? `<span class="sra-q-check" aria-hidden="true">✓</span><strong>${esc(calibrated || t('res.thatsRight', lang))}</strong>`
-    : `<strong>${esc(calibrated || t('res.notQuite', lang))}</strong>${said ? `<div class="sra-q-said"><span>${esc(t('say.you', lang))}</span> ${esc(said)}</div>` : ''}${question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc)}` : ''}
+    : `<strong>${esc(calibrated || t('res.notQuite', lang))}</strong>${question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc)}` : ''}
        ${question.span ? `<div class="sra-q-span">“${esc(question.span)}”</div>` : ''}`;
   body.appendChild(note);
 }
@@ -803,9 +809,10 @@ function revealResponded(root, lang = 'en') {
 
 /* Scoped to the span, not the whole paragraph: the reader missed one specific thing and that is what to explain.
  * misconception: the label of the wrong option chosen, so the explanation addresses that misunderstanding only. */
-function requestExplanation(question, fetchExplanation, misconception = null) {
+function requestExplanation(question, fetchExplanation, misconception = null, reason = null) {
   const about = question.span || question.q;
-  const p = (async () => (misconception ? fetchExplanation(about, { misconception }) : fetchExplanation(about)))();
+  const extra = { ...(misconception ? { misconception } : {}), ...(reason === 'mixed' ? { style: 'contrast' } : {}) };
+  const p = (async () => (Object.keys(extra).length ? fetchExplanation(about, extra) : fetchExplanation(about)))();
   p.catch(() => {}); // the reader may close the card before it is shown
   return p;
 }
@@ -825,7 +832,8 @@ async function offerExplanation(root, fetched, esc, lang = 'en') {
     // only ever called from the !record.correct/'incorrect' branch in
     // show()), so it gets the same highlighting treatment as the inline
     // explanation above.
-    holder.innerHTML = text ? `<div>${renderHighlightedExplanation(text, esc)}</div>` : '';
+    holder.dataset.aiGenerated = 'true';
+    holder.innerHTML = text ? `<div>${renderHighlightedExplanation(text, esc)}</div><div class="sra-q-about">${esc(t('card.byAi', lang))}</div>` : '';
     if (!text) holder.remove();
   } catch (e) {
     holder.remove();

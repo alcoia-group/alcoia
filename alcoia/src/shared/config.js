@@ -141,12 +141,6 @@
     // content script also uses this origin to recognise a reader page.
     READER_ORIGIN: 'https://workspace.alcoia.app',
     DOCUMENTS_URL: BACKEND_ORIGIN + '/api/documents',
-    // Item DC-1a — src/shared/kinematics.js and host.js's submitKinematics.
-    // Confirmed by reading alcoiaServer's src/http/routes/scroll-sessions.js
-    // directly: POST here with { assignmentId, kinematics, collectionLabel? }
-    // -> { recorded: true }. Not nested under ASSIGNMENTS_URL like outcomes —
-    // this is a flat route with assignmentId as a body field, not a path param.
-    KINEMATICS_URL: BACKEND_ORIGIN + '/api/sessions/kinematics',
     // Intelligence-architecture audit, step 7 (built) / step 10 (this
     // value's own shape — context-scoped Knowledge State). src/shared/
     // retention.js's getDue(). Confirmed by reading alcoiaServer's

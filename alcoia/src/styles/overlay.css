@@ -863,16 +863,17 @@
 .sra-pin-btn .sra-pin-icon { display: block; margin: auto; }
 .sra-pin-btn.active .sra-pin-icon path { fill: currentColor; }
 
-/* "Say it first": one optional line from the reader before the right answer is shown (question-card.js askWhy). */
-.sra-q-say-label { display: block; margin-top: 8px; color: var(--alc-text); }
-.sra-q-say-input {
-  display: block; width: 100%; box-sizing: border-box; margin: 6px 0 10px; padding: 9px 12px;
-  font-family: var(--alc-ui); font-size: 15px; color: inherit;
-  background: var(--alc-surface); border: 1px solid var(--alc-border); border-radius: var(--alc-radius-sm);
+/* "What made you pick that one?" (question-card.js askWhy): three taps before the right answer is shown. */
+.sra-q-say-label { margin: 8px 0 6px; color: var(--alc-text); }
+.sra-q-say-options { display: flex; flex-direction: column; gap: 6px; }
+.sra-q-say-btn {
+  text-align: start; font-family: var(--alc-ui); font-size: 15px; color: var(--alc-text); cursor: pointer; padding: 9px 12px;
+  background: var(--alc-surface); border: 1px solid var(--alc-border-2); border-radius: var(--alc-radius-sm);
 }
-.sra-q-say-input:focus-visible { outline: 2px solid var(--alc-accent); outline-offset: 1px; }
-.sra-q-said { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--alc-border); border-radius: var(--alc-radius-sm); }
-.sra-q-said span { color: var(--alc-muted); }
+.sra-q-say-btn:hover { background: var(--alc-accent-sf); border-color: var(--alc-accent); }
+.sra-q-say-show { background: none; border: 0; padding: 10px 0 2px; cursor: pointer; font-family: var(--alc-ui); font-size: 14px; color: var(--alc-muted); text-decoration: underline; text-underline-offset: 2px; }
+.sra-q-say-show:hover { color: var(--alc-text); }
+.sra-source-icon { width: 18px; height: 18px; margin-inline-end: 8px; vertical-align: -3px; border-radius: 3px; }
 
 /* An explanation written by a person (question-card.js showSource). Their words, so the reading face. */
 .sra-source-body { font-family: var(--alc-serif); font-size: 16px; line-height: 1.6; white-space: pre-line; margin: 6px 0 10px; }
