@@ -42,6 +42,7 @@ describe('wrong pick', () => {
     ui.root.querySelector('.sra-q-option[data-index="1"]').click();
     ui.root.querySelector('.sra-q-conf-btn[data-conf="high"]').click();
     expect(onAnswered.mock.calls[0][0].misconception).toBe('temperature decides floating');
+    ui.root.querySelector('.sra-q-say-show').click();
     expect(fetchExplanation).toHaveBeenCalledWith(Q.span, { misconception: 'temperature decides floating' });
   });
   it('a question without labels explains as before', () => {

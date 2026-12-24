@@ -2,7 +2,7 @@
 
 The privacy policy is at [alcoia.app/legal/privacy-policy](https://alcoia.app/legal/privacy-policy). It is the authoritative statement.
 
-In short: passage text goes to the server only to make questions, explanations and other help while you read. If you do not trust our server, this client is open source and works with a backend you run yourself (set a Backend URL under developer tools).
+In short: passage text goes to the server only to make questions, explanations and other help while you read. If you do not trust our server, this client is open source and works with a backend you run yourself (set a Backend URL under developer tools). Our server passes the text on to an AI provider (Groq or Cloudflare Workers AI) without anything that says who you are. How you scroll is worked out in the browser and is not sent.
 
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) describes what the code does with data: what stays on the device, what is sent to the server and why.
 
