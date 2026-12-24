@@ -41,6 +41,11 @@ function pick(root, index) {
 function rate(root, level) {
   if (level === null) root.querySelector('.sra-q-conf-skip').click();
   else root.querySelector(`.sra-q-conf-btn[data-conf="${level}"]`).click();
+  // "Say it first" (below) is passed by with one press everywhere it is not the subject of the test.
+  root.querySelector('.sra-q-say-show')?.click();
+}
+function rateOnly(root, level) {
+  root.querySelector(level === null ? '.sra-q-conf-skip' : `.sra-q-conf-btn[data-conf="${level}"]`).click();
 }
 
 function typeAnswer(root, text) {
@@ -1182,5 +1187,89 @@ describe('showExplanation() everyday example', () => {
     const ui = fakeUIWithKind();
     createQuestionCard({ ui, esc, responseSignals: createResponseSignals() }).showExplanation('explain', 'A plain explanation of the idea.', {});
     expect(ui.root.querySelector('.sra-q-everyday')).toBeNull();
+  });
+});
+
+describe('say it first: one line from the reader before the right answer is shown', () => {
+  const make = (over = {}) => {
+    const ui = fakeUI();
+    const onAnswered = vi.fn();
+    const fetchExplanation = vi.fn(async () => 'The longer explanation.');
+    const card = createQuestionCard({ ui, esc, responseSignals: createResponseSignals(), onAnswered, onDismissed: () => {}, fetchExplanation, ...over });
+    return { ui, card, onAnswered, fetchExplanation };
+  };
+
+  it('shows that the choice was wrong, but not which one is right, until the reader asks', () => {
+    const { ui, card, onAnswered } = make();
+    card.show(QUESTION);
+    pick(ui.root, 1);
+    rateOnly(ui.root, 'high');
+    expect(onAnswered).toHaveBeenCalledTimes(1); // the answer is already recorded; the line changes nothing about it
+    expect(ui.root.querySelector('.sra-q-correct')).toBeNull();
+    expect(ui.root.querySelector('.sra-q-span')).toBeNull();
+    expect(ui.root.querySelector('.sra-q-option[data-index="1"]').classList.contains('sra-q-wrong')).toBe(true);
+    ui.root.querySelector('.sra-q-say-show').click();
+    expect(ui.root.querySelector('.sra-q-correct')).toBeTruthy();
+    expect(ui.root.querySelector('.sra-q-said')).toBeNull(); // nothing written, nothing shown
+  });
+
+  it('puts the reader\'s own words beside the explanation, escaped, and hands them to nobody', async () => {
+    const { ui, card, onAnswered, fetchExplanation } = make();
+    card.show(QUESTION);
+    pick(ui.root, 1);
+    rateOnly(ui.root, null);
+    ui.root.querySelector('.sra-q-say-input').value = '<b>I mixed up</b> the two';
+    ui.root.querySelector('.sra-q-say-show').click();
+    const said = ui.root.querySelector('.sra-q-said');
+    expect(said.textContent).toContain('<b>I mixed up</b> the two');
+    expect(said.querySelector('b')).toBeNull();
+    await vi.waitFor(() => expect(ui.root.querySelector('.sra-q-explain')?.textContent).toContain('longer explanation'));
+    expect(JSON.stringify([onAnswered.mock.calls, fetchExplanation.mock.calls])).not.toContain('mixed up');
+  });
+
+  it('is not asked after a guess, a right answer or a quick check', () => {
+    for (const [index, conf, context] of [[1, 'guess', {}], [0, 'high', {}], [1, undefined, { carousel: { index: 0, total: 1, onNext: () => {}, onStop: () => {} } }]]) {
+      const { ui, card } = make();
+      card.show(QUESTION, context);
+      pick(ui.root, index);
+      if (conf) rateOnly(ui.root, conf);
+      expect(ui.root.querySelector('.sra-q-say')).toBeNull();
+      expect(ui.root.querySelector('.sra-q-correct')).toBeTruthy();
+    }
+  });
+
+  it('stops asking a reader who passed it by twice in a row', () => {
+    const { ui, card } = make();
+    for (let i = 0; i < 2; i += 1) { card.show(QUESTION); pick(ui.root, 1); rateOnly(ui.root, null); ui.root.querySelector('.sra-q-say-show').click(); }
+    card.show(QUESTION);
+    pick(ui.root, 1);
+    rateOnly(ui.root, null);
+    expect(ui.root.querySelector('.sra-q-say')).toBeNull();
+    expect(ui.root.querySelector('.sra-q-correct')).toBeTruthy();
+  });
+});
+
+describe('an explanation written by a person', () => {
+  const SOURCE = { id: 's1', type: 'wikipedia', title: 'Osmosis', body: 'Water moves <b>across</b> a membrane.', url: 'https://en.wikipedia.org/wiki/Osmosis', sourceName: 'Wikipedia', license: 'CC BY-SA 4.0', checkedOn: '2026-12-20' };
+  const make = () => { const ui = fakeUI(); return { ui, card: createQuestionCard({ ui, esc, responseSignals: createResponseSignals() }) }; };
+
+  it('names the source, its licence and the date, and opens the page without saying where the reader came from', () => {
+    const { ui, card } = make();
+    expect(card.showSource(SOURCE)).toBe(true);
+    expect(ui.root.textContent).toContain('Open Wikipedia');
+    expect(ui.root.textContent).toContain('CC BY-SA 4.0');
+    expect(ui.root.textContent).toMatch(/Chosen by your instructor on Dec 20, 2026/);
+    expect(ui.root.querySelector('.sra-source-body').querySelector('b')).toBeNull();
+    const a = ui.root.querySelector('a');
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(a.target).toBe('_blank');
+  });
+
+  it('an instructor\'s own words say so and need no link', () => {
+    const { ui, card } = make();
+    card.showSource({ id: 's2', type: 'own_words', title: '', body: 'Think of a queue.', url: null, sourceName: 'Your instructor', license: '', checkedOn: null });
+    expect(ui.root.textContent).toContain('From your instructor');
+    expect(ui.root.querySelector('a')).toBeNull();
+    expect(card.showSource({ id: 's3', type: 'link', body: '', url: null })).toBe(false);
   });
 });
