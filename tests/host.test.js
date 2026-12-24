@@ -4341,7 +4341,7 @@ describe('ways of explaining adapt to this learner', () => {
   const deps = () => baseDeps({ assignmentId: 'assign-s', random: () => 0, getSession: async () => ({ token: 'tok-1', email: 'r@example.com', expiresAt: Date.now() + 999_999 }) });
   const styles = (first) => ({ explain_more: [{ style: first, n: 20, trials: 9, rate: 0.8 }, { style: 'analogy', n: 20, trials: 9, rate: 0.3 }], repair: [{ style: 'contrast', n: 20, trials: 9, rate: 0.7 }] });
 
-  function setup(profile, estimates = []) {
+  function setup(profile, estimates = [], sources = [], summary = 'A plainer explanation of the idea.') {
     document.body.innerHTML = `<p id="t">${PARA}</p>`;
     vi.stubGlobal('ALCOIA_CONFIG', { SUMMARIZE_URL: 'https://api.test.invalid/api/summarize', TOKEN_URL: 'https://api.test.invalid/api/token', ASSIGNMENTS_URL, LEARNER_POLICY_PROFILE_URL: PROFILE_URL, LEARNER_POLICY_EVENTS_URL: EVENTS_URL, QUESTION_LEVELS_SUPPORTED: ['recognition'] });
     const summarize = [];
@@ -4352,11 +4352,12 @@ describe('ways of explaining adapt to this learner', () => {
         calls.push({ url: msg.url, options: msg.options });
         if (msg.url === PROFILE_URL) return cb({ ok: true, status: 200, data: profile });
         if (msg.url === `${ASSIGNMENTS_URL}/assign-s/knowledge-state/estimates`) return cb({ ok: true, status: 200, data: { estimates } });
+        if (msg.url.includes('/sources/for/')) return cb({ ok: true, status: 200, data: { sources } });
         return cb({ ok: true, status: 200, data: { recorded: true, candidates: [], estimates: [] } });
       }
       if (msg.url?.includes('/api/questions')) return cb({ ok: true, data: { questions: [{ q: 'Q?', options: ['a', 'b', 'c', 'd'], answerIndex: 0, explanation: 'e', span: 'a real span' }] } });
       summarize.push(msg.body);
-      return cb({ ok: true, data: { summary: 'A plainer explanation of the idea.' } });
+      return cb(summary ? { ok: true, data: { summary: `${summary}${sources.length ? ` (${summarize.length})` : ""}` } } : { ok: false });
     };
     return { calls, summarize };
   }
@@ -4375,6 +4376,49 @@ describe('ways of explaining adapt to this learner', () => {
     flush();
     await vi.waitFor(() => expect(events(calls).some((e) => e.scope === 'style' && e.key === 'explain_more:scenario' && e.shown === 1)).toBe(true));
     stopAdaptationSync();
+  });
+
+  const PERSON = { id: 'src-1', type: 'link', title: 'A clear page', body: 'Read the second section.', url: 'https://example.org/x', sourceName: 'example.org', license: '', checkedOn: '2026-12-20' };
+  const help = (host, n, action = 'explain') => host.onIntervention({ action: 'ask', policyAction: action, evidence: ['e'], interventionId: `iv_p${n}` }, {}, document.getElementById('t'), 2);
+  const closeAll = () => document.querySelectorAll('.sra-close-btn').forEach((b) => b.click());
+
+  it('a person\'s explanation comes last: two from alcoia first, then the instructor\'s source instead of a third', async () => {
+    const { calls, summarize } = setup(null, [], [PERSON]);
+    const { host, stopAdaptationSync } = await createHost(deps());
+    await help(host, 1); expect(queryAlcoia('.sra-source-body')).toBeNull(); closeAll();
+    await help(host, 2); expect(queryAlcoia('.sra-source-body')).toBeNull(); closeAll();
+    const made = summarize.length;
+    expect(await help(host, 3)).toBe(true);
+    expect(queryAlcoia('.sra-source-body').textContent).toContain('second section');
+    expect(summarize.length).toBe(made); // no third explanation was asked for
+    expect(calls.some((c) => c.url.endsWith('/interventions') && JSON.parse(c.options.body).intervention_id === 'iv_p3')).toBe(true);
+    closeAll();
+    await help(host, 4); // each source is shown once: then the plainest explanation is made as before
+    expect(summarize.length).toBe(made + 1);
+    stopAdaptationSync();
+  });
+
+  it('"Not really" brings the person\'s explanation straight away', async () => {
+    setup(null, [], [PERSON]);
+    const { host, stopAdaptationSync } = await createHost(deps());
+    await help(host, 1);
+    queryAlcoia('.sra-q-helped-no').click();
+    expect(queryAlcoia('.sra-source-body')).not.toBeNull();
+    stopAdaptationSync();
+  });
+
+  it('steps in when no explanation could be made, and changes nothing when the instructor added none', async () => {
+    setup(null, [], [PERSON], null);
+    let h = await createHost(deps());
+    expect(await help(h.host, 1)).toBe(true);
+    expect(queryAlcoia('.sra-source-body')).not.toBeNull();
+    h.stopAdaptationSync();
+    closeAll();
+    setup(null);
+    h = await createHost(deps());
+    await help(h.host, 1);
+    expect(queryAlcoia('.sra-q-helped')).toBeNull();
+    h.stopAdaptationSync();
   });
 
   it('a second card on the same paragraph is a different style, even for a learner with no profile', async () => {

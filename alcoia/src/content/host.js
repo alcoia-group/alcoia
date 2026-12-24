@@ -507,6 +507,37 @@ export async function createHost(deps) {
     } catch (e) {}
   }
 
+  // ── Explanations written by people (ASSIGNED readings only) ───────────────────────────────────────────────
+  // What the instructor added for readers who are still stuck after alcoia's own help (shared/sources.js). Never the first
+  // help, never on an ordinary web page, and nothing at all when the instructor added nothing.
+  let sourcesManager = null;
+  const shownSources = new Set();
+  if (assignmentId && getSession) {
+    try {
+      const proxyFetchModule = await loadModule('src/shared/proxy-fetch.js');
+      const sourcesModule = await loadModule('src/shared/sources.js');
+      sourcesManager = sourcesModule.createSourcesManager({
+        getSession,
+        sourcesUrl: `${self.ALCOIA_CONFIG.ASSIGNMENTS_URL}/${encodeURIComponent(assignmentId)}/sources/for`,
+        fetchImpl: proxyFetchModule.backgroundFetchImpl,
+      });
+    } catch (e) { /* sources are an extra */ }
+  }
+  async function nextSource(knowledgeUnitId, kind) {
+    if (!sourcesManager) return null;
+    return (await sourcesManager.forUnit(knowledgeUnitId, kind)).find((x) => !shownSources.has(x.id)) || null;
+  }
+  function showSourceCard(source, context = {}) {
+    if (!source || shownSources.has(source.id)) return false;
+    const shown = questionCard.showSource(source, {
+      ...context,
+      onOpen: () => poolAdd('source_opened', source.type),
+      onFeedback: (helped) => { poolAdd(helped ? 'source_helped' : 'source_not_helped', source.type); },
+    });
+    if (shown) { shownSources.add(source.id); poolAdd('source_shown', source.type); }
+    return shown;
+  }
+
   // ── Exposure (ASSIGNED readings only) ────────────────────────────────────────────────────────────────────
   // Which ideas the reader has MET is learned from ordinary reading, not only from questions: each paragraph the reader
   // actually read is reported once per page load, as its content-hash id, in small batches. The server turns that into
@@ -1936,9 +1967,35 @@ export async function createHost(deps) {
       const est = learnerEstimates.get(identity.knowledgeUnitId);
       const ideaOpts = mode === 'relate' ? {} : est?.prerequisiteIdea ? { prerequisite: est.prerequisiteIdea } : est?.heldIdea ? { held: est.heldIdea } : {};
       const startedAt = Date.now();
+      // The bottom of the ladder. Two explanations here have not been enough, so one written by a person comes before a
+      // third from alcoia. With none to show, the plainest explanation is made as before.
+      const person = nextSource(identity.knowledgeUnitId, kind);
+      const showPerson = async () => {
+        const source = await withDeadline(person, null);
+        if (!source || generationIsStale(el, startedAt)) return false;
+        let rect = null;
+        try { if (el) rect = el.getBoundingClientRect(); } catch (e) {}
+        if (!showSourceCard(source, { anchorRect: rect, why: whyFor(kind === 'repair' ? 'repair' : 'explain') })) return false;
+        if (el) highlightElement(el, 4000);
+        noteHelpUsed(identity.paragraphKey, 'source');
+        reportIntervention(decision.interventionId, identity.knowledgeUnitId, Number.isInteger(paragraphIndex) ? paragraphIndex : null, 'ask', text, kind === 'repair' ? 'repair' : 'explain');
+        return true;
+      };
+      if (helpsSoFar >= 2 && await showPerson()) return true;
       const generated = await withDeadline(fetchSummary(text, mode, '', { paragraphKey: identity.paragraphKey, style, focus: focusSentence, ...(plainness ? { plainness } : {}), ...ideaOpts }), null);
-      if (!generated) { helpUnavailable(decision); return false; }
+      if (!generated) {
+        if (await showPerson()) return true;
+        helpUnavailable(decision);
+        return false;
+      }
       if (generationIsStale(el, startedAt)) return false;
+      // Asked "Did this help?" when there is something to learn or something else to offer. "Not really" brings the
+      // person's explanation straight away: the reader just said this one did not do it.
+      const spare = await Promise.race([person, new Promise((r) => { setTimeout(() => r(null), 400); })]);
+      const onFeedback = !style && !spare ? null : (helped) => {
+        if (style) { noteStyleFeedback(mode, style, helped); try { transferTracker?.noteTap(identity.knowledgeUnitId); } catch (e) {} }
+        return !helped && spare ? () => showSourceCard(spare, { anchorRect }) : undefined;
+      };
 
       let anchorRect = null;
       try { if (el) anchorRect = el.getBoundingClientRect(); } catch (e) {}
@@ -1956,7 +2013,7 @@ export async function createHost(deps) {
         interventionId,
         why: relate ? null : whyFor(kind === 'repair' ? 'repair' : 'explain'),
         ...(focusSentence ? { focusSentence } : {}),
-        ...(style ? { onFeedback: (helped) => { noteStyleFeedback(mode, style, helped); try { transferTracker?.noteTap(identity.knowledgeUnitId); } catch (e) {} } } : {}),
+        ...(onFeedback ? { onFeedback } : {}),
       });
       if (shown && style) noteStyleShown(mode, style, identity.paragraphKey);
       if (shown) noteHelpUsed(identity.paragraphKey, mode === 'relate' ? 'relate' : style || '_default');

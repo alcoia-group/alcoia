@@ -83,9 +83,61 @@ function whyBlock(context, L, esc) {
   };
 }
 
+/* One optional tap saying whether the help worked. It only reports to the caller; nothing is required, the card can be
+ * closed without it, and a failing callback never affects the card. */
+function helpedMarkup(context, L, esc) {
+  if (typeof context.onFeedback !== 'function') return '';
+  return `<span class="sra-q-helped"><span class="sra-q-helped-label">${esc(L('card.helpQ'))}</span> <button class="sra-btn sra-btn-secondary sra-q-helped-yes">${esc(L('card.yes'))}</button> <button class="sra-btn sra-btn-secondary sra-q-helped-no">${esc(L('card.notReally'))}</button></span>`;
+}
+function wireHelped(root, context, L, dismiss) {
+  const box = root.querySelector('.sra-q-helped');
+  if (!box) return;
+  const answer = (helped) => {
+    let next = null;
+    try { next = context.onFeedback(helped); } catch (e) { /* feedback is optional */ }
+    // The caller may have something better to offer: this card makes room for it.
+    if (typeof next === 'function') { dismiss(); next(); return; }
+    box.textContent = L('card.thanks');
+  };
+  root.querySelector('.sra-q-helped-yes').onclick = () => answer(true);
+  root.querySelector('.sra-q-helped-no').onclick = () => answer(false);
+}
+
+/* "Say it first": before the right answer is shown, the reader who missed it may put into one line what made them choose.
+ * Meeting the explanation with their own reasoning already in words is the point, so the right option is not marked yet.
+ * Optional: one press shows the answer with the box empty. The line is never sent, stored or graded. */
+function askWhy(root, question, chosen, confidence, esc, lang, onDone) {
+  for (const btn of root.querySelectorAll('.sra-q-option')) {
+    btn.disabled = true;
+    btn.classList.remove('sra-q-selected');
+    if (Number(btn.dataset.index) === chosen) btn.classList.add('sra-q-wrong');
+  }
+  const body = root.querySelector('.sra-popup-body');
+  if (!body) { onDone(''); return; }
+  const step = document.createElement('div');
+  step.className = 'sra-q-result sra-q-result-wrong sra-q-say';
+  step.innerHTML = `<strong>${esc(calibratedLine(false, confidence, lang) || t('res.notQuite', lang))}</strong>
+    <label class="sra-q-say-label">${esc(t('say.prompt', lang))}
+      <input type="text" class="sra-q-say-input" maxlength="200" autocomplete="off" placeholder="${esc(t('say.hint', lang))}">
+    </label>
+    <button type="button" class="sra-btn sra-btn-primary sra-q-say-show">${esc(t('say.show', lang))}</button>`;
+  body.appendChild(step);
+  const input = step.querySelector('.sra-q-say-input');
+  const done = () => {
+    const said = String(input?.value ?? '').trim().slice(0, 200);
+    step.remove();
+    onDone(said);
+  };
+  step.querySelector('.sra-q-say-show').onclick = done;
+  // Keys typed here belong to the box, never to the page underneath or alcoia's own shortcuts.
+  input?.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); } });
+}
+
 /* Wrong answers are not scolded. The reader gets the correct option marked,
  * the sentence it came from, and an offer of a fuller explanation. */
 export function createQuestionCard(deps = {}) {
+  // "Say it first" is asked after a wrong answer until the reader has passed it by twice in a row on this page.
+  let sayPassed = 0;
   const {
     ui,                 // reservePopup / showPopup / closePopup / flashPopup
     esc,
@@ -372,7 +424,7 @@ export function createQuestionCard(deps = {}) {
         note.className = 'sra-q-result sra-q-result-dontknow';
         note.innerHTML = `<strong>${esc(L('res.dontKnow'))}</strong>${question.span ? `<div class="sra-q-span">“${esc(question.span)}”</div>` : ''}`;
         body.appendChild(note);
-        offerExplanation(root, question, fetchExplanation, esc, lang);
+        if (fetchExplanation) offerExplanation(root, requestExplanation(question, fetchExplanation), esc, lang);
         finish();
       };
     }
@@ -389,11 +441,18 @@ export function createQuestionCard(deps = {}) {
         const record = responseSignals.answer(selected, question, confidence, interventionId);
         if (record && onAnswered) onAnswered(record);
 
-        revealAnswer(root, question, selected, confidence, esc, lang);
-
         if (record && !record.correct && !carousel) {
-          offerExplanation(root, question, fetchExplanation, esc, lang, record.misconception);
-        }
+          // Asked for now, shown after the reader's own line, so saying it first costs no waiting.
+          const fetched = fetchExplanation ? requestExplanation(question, fetchExplanation, record.misconception) : null;
+          const reveal = (said) => {
+            revealAnswer(root, question, selected, confidence, esc, lang, said);
+            if (fetched) offerExplanation(root, fetched, esc, lang);
+          };
+          // A guess has no reasoning behind it to put into words.
+          if (confidence !== 'guess' && sayPassed < 2) {
+            askWhy(root, question, selected, confidence, esc, lang, (said) => { sayPassed = said ? 0 : sayPassed + 1; reveal(said); });
+          } else reveal('');
+        } else revealAnswer(root, question, selected, confidence, esc, lang);
 
         finish();
       };
@@ -500,7 +559,7 @@ export function createQuestionCard(deps = {}) {
         // so this condition is never true there in the first place, not merely
         // guarded against being acted on.
         if (record && record.subtype === 'incorrect') {
-          offerExplanation(root, question, fetchExplanation, esc, lang);
+          if (fetchExplanation) offerExplanation(root, requestExplanation(question, fetchExplanation), esc, lang);
         }
 
         finish();
@@ -596,7 +655,7 @@ export function createQuestionCard(deps = {}) {
       </div>
       <div class="sra-popup-divider"></div>
       <div class="sra-actions">
-        ${typeof context.onFeedback === 'function' ? `<span class="sra-q-helped"><span class="sra-q-helped-label">${esc(L('card.helpQ'))}</span> <button class="sra-btn sra-btn-secondary sra-q-helped-yes">${esc(L('card.yes'))}</button> <button class="sra-btn sra-btn-secondary sra-q-helped-no">${esc(L('card.notReally'))}</button></span>` : ''}
+        ${helpedMarkup(context, L, esc)}
         <button class="sra-btn sra-btn-secondary sra-q-skip">${esc(L('card.close'))}</button>
       </div>`;
 
@@ -604,23 +663,61 @@ export function createQuestionCard(deps = {}) {
     const dismiss = () => ui.closePopup(root, fingerprint);
     root.querySelector('.sra-close-btn').onclick = dismiss;
     root.querySelector('.sra-q-skip').onclick = dismiss;
-    // One optional tap saying whether the explanation helped. It only reports to the caller; nothing is required, the card
-    // can be closed without it, and a failing callback never affects the card.
-    const helpedBox = root.querySelector('.sra-q-helped');
-    if (helpedBox) {
-      const answer = (helped) => {
-        try { context.onFeedback(helped); } catch (e) { /* feedback is optional */ }
-        helpedBox.textContent = L('card.thanks');
-      };
-      root.querySelector('.sra-q-helped-yes').onclick = () => answer(true);
-      root.querySelector('.sra-q-helped-no').onclick = () => answer(false);
-    }
+    wireHelped(root, context, L, dismiss);
 
     ui.showPopup(root, context.anchorRect || null);
     return true;
   }
 
-  return { show, showExplanation, GRADED_LEVELS };
+  /* An explanation written by a person, which the instructor added to this reading (shared/sources.js): the last step of the
+   * help ladder. The source is always named, its words are shown as they are, and a page opens in a new tab that is told
+   * nothing about where the reader came from. Like showExplanation, nothing is answered or graded here.
+   * context: { anchorRect, why, onOpen, onFeedback(helped) }. */
+  function showSource(source, context = {}) {
+    if (!source || (!source.body && !source.url)) return false;
+    const lang = uiLang();
+    const L = (key, vars) => t(key, lang, vars);
+    const fingerprint = `s-${source.id}`;
+    const root = ui.reservePopup(fingerprint, 'source');
+    if (!root) return false;
+    if (isRtl(lang)) root.setAttribute?.('dir', 'rtl');
+    root.setAttribute?.('role', 'group');
+    root.setAttribute?.('aria-label', L('src.label'));
+    const own = source.type === 'own_words';
+    let date = source.checkedOn;
+    try { if (date) date = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`)); } catch (e) { /* the plain date */ }
+    const credit = [own || source.url ? null : source.sourceName, source.license].filter(Boolean).join(', '); // a link already names it
+    const why = whyBlock(context, L, esc);
+    root.innerHTML = `
+      <div class="sra-controls">
+        <button class="sra-ctrl-btn sra-close-btn" title="${esc(L('card.dismiss'))}">✕</button>
+      </div>
+      <div class="sra-popup-body">
+        <div class="sra-q-about">${esc(L(own ? 'src.instructor' : 'src.label'))}</div>
+        ${source.title ? `<div class="sra-q-text">${esc(source.title)}</div>` : ''}
+        ${source.body ? `<div class="sra-source-body">${esc(source.body)}</div>` : ''}
+        ${source.url ? `<a class="sra-source-link" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(L('src.open', { name: source.sourceName || new URL(source.url).hostname }))}</a>` : ''}
+        ${credit ? `<div class="sra-q-about">${esc(credit)}</div>` : ''}
+        ${!own && date ? `<div class="sra-q-about">${esc(L('src.chosen', { date }))}</div>` : ''}
+        ${why.html}
+      </div>
+      <div class="sra-popup-divider"></div>
+      <div class="sra-actions">
+        ${helpedMarkup(context, L, esc)}
+        <button class="sra-btn sra-btn-secondary sra-q-skip">${esc(L('card.close'))}</button>
+      </div>`;
+    why.wire(root);
+    const dismiss = () => ui.closePopup(root, fingerprint);
+    root.querySelector('.sra-close-btn').onclick = dismiss;
+    root.querySelector('.sra-q-skip').onclick = dismiss;
+    const link = root.querySelector('.sra-source-link');
+    if (link) link.addEventListener('click', () => { try { context.onOpen?.(); } catch (e) { /* a count, never needed */ } });
+    wireHelped(root, context, L, dismiss);
+    ui.showPopup(root, context.anchorRect || null);
+    return true;
+  }
+
+  return { show, showExplanation, showSource, GRADED_LEVELS };
 }
 
 /* Mark the options and show the sentence the answer came from. The span is
@@ -641,7 +738,7 @@ export function createQuestionCard(deps = {}) {
  * emphasis. See keyword-highlight.js for why this never runs on the
  * correct-answer branch: it is only ever called from the `!correct` half
  * below. */
-function revealAnswer(root, question, chosen, confidence, esc, lang = 'en') {
+function revealAnswer(root, question, chosen, confidence, esc, lang = 'en', said = '') {
   for (const btn of root.querySelectorAll('.sra-q-option')) {
     const i = Number(btn.dataset.index);
     btn.disabled = true;
@@ -662,7 +759,7 @@ function revealAnswer(root, question, chosen, confidence, esc, lang = 'en') {
   note.className = correct ? 'sra-q-result sra-q-result-correct' : 'sra-q-result sra-q-result-wrong';
   note.innerHTML = correct
     ? `<span class="sra-q-check" aria-hidden="true">✓</span><strong>${esc(calibrated || t('res.thatsRight', lang))}</strong>`
-    : `<strong>${esc(calibrated || t('res.notQuite', lang))}</strong>${question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc)}` : ''}
+    : `<strong>${esc(calibrated || t('res.notQuite', lang))}</strong>${said ? `<div class="sra-q-said"><span>${esc(t('say.you', lang))}</span> ${esc(said)}</div>` : ''}${question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc)}` : ''}
        ${question.span ? `<div class="sra-q-span">“${esc(question.span)}”</div>` : ''}`;
   body.appendChild(note);
 }
@@ -704,8 +801,16 @@ function revealResponded(root, lang = 'en') {
   body.appendChild(note);
 }
 
-async function offerExplanation(root, question, fetchExplanation, esc, lang = 'en', misconception = null) {
-  if (!fetchExplanation) return;
+/* Scoped to the span, not the whole paragraph: the reader missed one specific thing and that is what to explain.
+ * misconception: the label of the wrong option chosen, so the explanation addresses that misunderstanding only. */
+function requestExplanation(question, fetchExplanation, misconception = null) {
+  const about = question.span || question.q;
+  const p = (async () => (misconception ? fetchExplanation(about, { misconception }) : fetchExplanation(about)))();
+  p.catch(() => {}); // the reader may close the card before it is shown
+  return p;
+}
+
+async function offerExplanation(root, fetched, esc, lang = 'en') {
   const body = root.querySelector('.sra-popup-body');
   if (!body) return;
 
@@ -715,12 +820,7 @@ async function offerExplanation(root, question, fetchExplanation, esc, lang = 'e
   body.appendChild(holder);
 
   try {
-    // Scoped to the span, not the whole paragraph — the reader missed one
-    // specific thing and that is what to explain.
-    // misconception: the label of the wrong option chosen, so the explanation addresses that misunderstanding only.
-    const text = misconception
-      ? await fetchExplanation(question.span || question.q, { misconception })
-      : await fetchExplanation(question.span || question.q);
+    const text = await fetched;
     // This fuller explanation is also failure-path-only (offerExplanation is
     // only ever called from the !record.correct/'incorrect' branch in
     // show()), so it gets the same highlighting treatment as the inline

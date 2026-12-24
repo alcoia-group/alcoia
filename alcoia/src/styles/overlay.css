@@ -862,3 +862,18 @@
 
 .sra-pin-btn .sra-pin-icon { display: block; margin: auto; }
 .sra-pin-btn.active .sra-pin-icon path { fill: currentColor; }
+
+/* "Say it first": one optional line from the reader before the right answer is shown (question-card.js askWhy). */
+.sra-q-say-label { display: block; margin-top: 8px; color: var(--alc-text); }
+.sra-q-say-input {
+  display: block; width: 100%; box-sizing: border-box; margin: 6px 0 10px; padding: 9px 12px;
+  font-family: var(--alc-ui); font-size: 15px; color: inherit;
+  background: var(--alc-surface); border: 1px solid var(--alc-border); border-radius: var(--alc-radius-sm);
+}
+.sra-q-say-input:focus-visible { outline: 2px solid var(--alc-accent); outline-offset: 1px; }
+.sra-q-said { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--alc-border); border-radius: var(--alc-radius-sm); }
+.sra-q-said span { color: var(--alc-muted); }
+
+/* An explanation written by a person (question-card.js showSource). Their words, so the reading face. */
+.sra-source-body { font-family: var(--alc-serif); font-size: 16px; line-height: 1.6; white-space: pre-line; margin: 6px 0 10px; }
+.sra-source-link { display: inline-block; font-weight: 700; color: var(--alc-accent); text-decoration: underline; text-underline-offset: 3px; margin-bottom: 8px; }
