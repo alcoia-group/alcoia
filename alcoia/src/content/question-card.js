@@ -132,6 +132,19 @@ function askWhy(root, question, chosen, confidence, esc, lang, onDone) {
 
 /* Wrong answers are not scolded. The reader gets the correct option marked,
  * the sentence it came from, and an offer of a fuller explanation. */
+// The id the answer is reported under: the one the server gave the question. The server's column is a uuid and refuses
+// anything else, so a made-up label here (this used to be the first words of the cited sentence) loses every answer.
+// A question with no id of its own is given one, kept on the object so a second look at it is the same question.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function questionIdOf(question) {
+  if (!question) return null;
+  if (!UUID.test(String(question.id ?? ''))) {
+    const r = () => Math.floor((1 + Math.random()) * 0x10000).toString(16).slice(1);
+    question.id = globalThis.crypto?.randomUUID?.() ?? `${r()}${r()}-${r()}-4${r().slice(1)}-a${r().slice(1)}-${r()}${r()}${r()}`;
+  }
+  return question.id;
+}
+
 export function createQuestionCard(deps = {}) {
   // "What made you pick that one?" is for a wrong answer the reader was sure of, at most twice a page, and not again once
   // they have passed it by twice in a row.
@@ -222,12 +235,8 @@ export function createQuestionCard(deps = {}) {
     // original single-slot behaviour in that case, unchanged.
     const interventionId = typeof context.interventionId === 'string' && context.interventionId ? context.interventionId : null;
 
-    // Item S6/E4 follow-up: reuses this SAME popup-dedup fingerprint as
-    // the outcome-reporting question_id, rather than inventing a second
-    // identity for the same question — there is no question id anywhere
-    // else in this system (questions are generated on the fly, never
-    // persisted server-side). See response-signals.js's own header.
-    responseSignals.present(question, { ...context, questionId: fingerprint });
+    // Reported under the question's own id (questionIdOf), never the popup's fingerprint.
+    responseSignals.present(question, { ...context, questionId: questionIdOf(question) });
 
     // Kept on the card so a pinned question nobody has answered yet can be shown again at the next read of this document
     // (ui-controller.js, pinned-cards.js). Cleared when the question is answered.

@@ -1179,8 +1179,8 @@ describe('outcome reporting to the server (item S6/E4 follow-up)', () => {
     globalThis.__sendMessageImpl = (msg, cb) => {
       if (msg?.payload?.body) asked.push(msg.payload.body);
       cb({ ok: true, data: { questions: [
-        { id: 'qa', q: 'First?', options: ['a1', 'a2', 'a3', 'a4'], answerIndex: 0, explanation: 'e', span: 'variety span one' },
-        { id: 'qb', q: 'Second?', options: ['b1', 'b2', 'b3', 'b4'], answerIndex: 2, explanation: 'e', span: 'variety span two' },
+        { id: '11111111-1111-4111-8111-111111111111', q: 'First?', options: ['a1', 'a2', 'a3', 'a4'], answerIndex: 0, explanation: 'e', span: 'variety span one' },
+        { id: '22222222-2222-4222-8222-222222222222', q: 'Second?', options: ['b1', 'b2', 'b3', 'b4'], answerIndex: 2, explanation: 'e', span: 'variety span two' },
       ] } });
     };
     mockProxyFetch(fetchImpl);
@@ -1199,7 +1199,7 @@ describe('outcome reporting to the server (item S6/E4 follow-up)', () => {
     queryAlcoia('.sra-q-conf-btn[data-conf="high"]').click();
     await vi.waitFor(() => expect(bodies.some((b) => b.correct != null)).toBe(true));
     const out = bodies.find((b) => b.correct != null);
-    expect(out.question_id).toBe('q-variety span two');
+    expect(out.question_id).toBe('22222222-2222-4222-8222-222222222222'); // the server's own id: its column is a uuid and refuses anything else
     expect(out.correct).toBe(true);
     expect(out.selected_answer).toBe(2); // the original position of b3, whatever position it was shown at
   });
@@ -1223,6 +1223,8 @@ describe('outcome reporting to the server (item S6/E4 follow-up)', () => {
     const out = bodies.find((b) => b.correct === false);
     expect(out.selected_answer).toBe(2);
     expect(out.misconception).toBe('mix-up B');
+    // A question that came without a usable id is given one, or the server would refuse the answer.
+    expect(out.question_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   });
 
   it('an incorrect answer sends correct: false explicitly, not omitted', async () => {

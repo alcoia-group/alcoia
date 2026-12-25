@@ -238,12 +238,12 @@ export async function createHost(deps) {
   // changes: the first question, options as sent.
   const seenQuestionIds = new Set();
   const optionOrders = new Map();
-  // Same id question-card.js gives the record (its "fingerprint"), so the answer can be mapped back.
-  const cardQuestionId = (q) => 'q-' + String(q?.span || q?.q || '').slice(0, 80).trim();
+  // The id the card reports the answer under (question-card.js), so the answer can be mapped back.
+  const cardQuestionId = (q) => cardModule.questionIdOf(q);
   function pickVariant(questions) {
     if (!Array.isArray(questions) || !questions.length) return undefined;
     if (!assignmentId) return questions[0];
-    const seenKey = (q) => q?.id || cardQuestionId(q);
+    const seenKey = (q) => cardQuestionId(q);
     const fresh = questions.filter((q) => !seenQuestionIds.has(seenKey(q)));
     const pool = fresh.length ? fresh : questions;
     const q = pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
