@@ -667,8 +667,8 @@ export function createQuestionCard(deps = {}) {
         ${context.focusSentence ? `<div class="sra-q-about">${esc(L('card.aboutSentence'))}</div>` : ''}
         <div class="sra-q-explain sra-explain-text"${context.ownWords ? '' : ' data-ai-generated="true"'}>${context.focusSentence || context.isPrompt ? esc(text) : renderHighlightedExplanation(text, esc)}</div>
         ${everyday ? `<div class="sra-q-everyday"><div class="sra-q-about">${esc(L('card.everyday'))}</div><div class="sra-q-explain">${esc(everyday)}</div></div>` : ''}
-        ${context.write ? `<div class="sra-q-freetext"><textarea class="sra-q-answer-input" maxlength="${MAX_ANSWER_CHARS}" rows="3" aria-label="${esc(L('card.typeAnswer'))}" placeholder="${esc(L('card.typeAnswer'))}"></textarea></div>` : ''}
         ${context.ownWords ? '' : `<div class="sra-q-about">${esc(L('card.byAi'))}</div>`}
+        ${context.write ? `<div class="sra-q-freetext"><textarea class="sra-q-answer-input" maxlength="${MAX_ANSWER_CHARS}" rows="3" aria-label="${esc(L('card.typeAnswer'))}" placeholder="${esc(L('card.typeAnswer'))}"></textarea></div>` : ''}
         ${why.html}
       </div>
       <div class="sra-popup-divider"></div>
