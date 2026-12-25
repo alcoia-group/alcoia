@@ -147,7 +147,19 @@ export async function createOrchestrator(deps) {
   const quietMoment = quietModule.createQuietMoment();
   const awayDetector       = awayModule.createAwayDetector(awayOpts || {});
   // One slow paragraph is not enough to call struggle: a second piece of evidence is needed (see the module).
-  const struggleEvidence   = evidenceModule.createStruggleEvidenceRule(evidenceRuleOpts || {});
+  const struggleEvidence   = evidenceModule.createStruggleEvidenceRule({
+    ...(evidenceRuleOpts || {}),
+    // One slow paragraph with nothing behind it: too little for a card, enough for a mark in the margin.
+    onHeld: (sig) => markUnsure(sig.el),
+  });
+  const { isSure } = await loadModule('src/content/sure.js');
+  const { holdClassOf } = await loadModule('src/shared/hold-class.js');
+
+  /* Not sure enough to interrupt: a small "?" in the margin (margin-marks.js). Nothing is reported unless it is opened. */
+  function markUnsure(el) {
+    if (!el) return;
+    try { host.onUnsure?.(el, paragraphTracker.getIndex(el) ?? null); } catch (e) { /* a mark is optional */ }
+  }
 
   /* Away: the reader is not at the page (tab hidden or window unfocused with no
    * input, or a long stretch with no input). It is not a reading state and never
@@ -224,6 +236,18 @@ export async function createOrchestrator(deps) {
 
   /* Viewport-driven paragraph tracking. Feeds the comprehension monitor's
    * reading-rate maths and the regression detector's paragraph indices. */
+  /* Did the reader just finish a section? A heading stands between the paragraph they left and the one they entered. A PDF
+   * has no real headings on the page, so there it is never true and the word count decides. */
+  function sectionEnded(leftEl, enteredEl) {
+    try {
+      if (!leftEl?.isConnected || !enteredEl?.isConnected) return false;
+      const FOLLOWS = 4; // Node.DOCUMENT_POSITION_FOLLOWING
+      if (!(leftEl.compareDocumentPosition(enteredEl) & FOLLOWS)) return false;
+      return [...document.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"]')]
+        .some((h) => (leftEl.compareDocumentPosition(h) & FOLLOWS) && (h.compareDocumentPosition(enteredEl) & FOLLOWS));
+    } catch (e) { return false; }
+  }
+
   // overrideY: a measured vertical position to treat as the reading position instead of the pointer or the reading line
   // (the reader selected text there and asked for help on it).
   function syncParagraph(overrideY) {
@@ -265,7 +289,7 @@ export async function createOrchestrator(deps) {
         // question generated from a candidate it selects can carry a real
         // paragraph_index when reporting a quiz outcome under assignment
         // context.
-        paragraphRead = () => { try { host.onParagraphRead?.(leftText, transition.left.dwellMs, transition.left.index); } catch (e) {} };
+        paragraphRead = () => { try { host.onParagraphRead?.(leftText, transition.left.dwellMs, transition.left.index, ...(sectionEnded(transition.left.el, transition.entered?.el) ? [{ sectionEnd: true }] : [])); } catch (e) {} };
       }
       // Feeds coverage-gate.js — "read enough to offer the quiz on".
       try {
@@ -322,6 +346,12 @@ export async function createOrchestrator(deps) {
     // not open a second card about it, and does not stop the rest of a run of quick checks.
     if (state.label === 'struggling' && state.signal?.type === 'response') {
       try { host.sessionTracker.recordState(state.label); } catch (e) {}
+      return;
+    }
+    if (state.label === 'struggling' && !isSure(state)) {
+      stateEl = state.signal?.el || null;
+      try { host.logDecision?.({ kind: 'decision', state: state.label, confidence: state.confidence, basis: state.detectionBasis ?? null, action: 'mark', policyAction: null, reason: 'not sure enough for a card' }); } catch (e) {}
+      markUnsure(state.signal?.el || host.getCurrentParagraph()?.data);
       return;
     }
     host.setCogState(state.label);
@@ -395,7 +425,12 @@ export async function createOrchestrator(deps) {
     if (s().debugEnabled) {
       host.log(`State: ${state.label} (conf ${state.confidence.toFixed(2)}) — ${decision.allow ? 'ACT: ' + decision.action : 'hold: ' + decision.reason}`);
     }
-    if (!decision.allow) return;
+    // Sure, but a card would come too soon after the last one, or on top of one: leave a mark, so the help is still there.
+    const leaveMark = () => { if (state.label === 'struggling' && currentEl) { try { host.onUnsure?.(currentEl, aboutIndex, { reported: true }); } catch (e) {} } };
+    if (!decision.allow) {
+      if (['cooldown', 'card_open', 'budget'].includes(holdClassOf(decision.reason))) leaveMark();
+      return;
+    }
     // The handler awaits, so guard against a second state arriving mid-render.
     if (interventionInFlight) return;
     interventionInFlight = true;
@@ -422,8 +457,9 @@ export async function createOrchestrator(deps) {
         try {
           host.sessionTracker.recordSignal(state.label, decision.action, decision.evidence[0] || '');
         } catch (e) {}
-      } else if (s().debugEnabled) {
-        host.log(`Interruption dropped before render (${state.label}) — budget not spent`);
+      } else {
+        leaveMark(); // no pause came, or the server was slow: the card is gone, the help is not
+        if (s().debugEnabled) host.log(`Interruption dropped before render (${state.label}) — budget not spent`);
       }
     } finally {
       interventionInFlight = false;
@@ -597,6 +633,7 @@ export async function createOrchestrator(deps) {
     try { scrollDynamics.reset(); } catch (e) {}
     try { pretest.reset(); } catch (e) {}
     try { host.setCurrentParagraph(null); } catch (e) {}
+    try { host.onRouteChange?.(); } catch (e) {}
     if (s().debugEnabled) { try { host.log('SPA route change — paragraph tracking reset'); } catch (e) {} }
     primeParagraph();
   }

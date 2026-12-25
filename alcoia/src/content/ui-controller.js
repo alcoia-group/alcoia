@@ -38,6 +38,7 @@ const Z_POPUP = 2147483647;
 const Z_TOAST = 2147483646;
 const Z_SELECT_TOOLTIP = 2147483646;
 const Z_SELF_REPORT_TRIGGER = 2147483645;
+const Z_MARKS = 2147483644; // under every card
 
 export const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -814,20 +815,32 @@ export function createUIController(deps = {}) {
   }
 
   /* A plain line under the open question card (the then-and-now note). Quiet: serif, muted, no motion. */
-  function addNoteToQuestionCard(text) {
+  function addNoteToQuestionCard(text, { icon = null } = {}) {
     for (const { el, kind } of openPopups.values()) {
       if (kind !== 'question' || !el?.isConnected) continue;
       const p = document.createElement('p');
       p.className = 'sra-then-now';
       p.style.cssText = 'margin:10px 0 0;font:14px/1.45 var(--alc-ui,sans-serif);color:inherit;opacity:.8';
-      p.textContent = text;
+      if (icon) {
+        const NS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(NS, 'svg');
+        for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: 22, height: 22, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
+        svg.style.cssText = 'flex:none;color:var(--alc-sage-2)';
+        svg.appendChild(document.createElementNS(NS, 'path')).setAttribute('d', icon);
+        p.style.cssText += ';display:flex;gap:8px;align-items:center;opacity:1';
+        p.append(svg, Object.assign(document.createElement('span'), { textContent: text }));
+      } else p.textContent = text;
       el.appendChild(p);
       return true;
     }
     return false;
   }
 
+  /* An empty, isolated layer over the page, for something small that is not a card (margin-marks.js). */
+  const createLayer = () => createShadowHost(sharedStyles, Z_MARKS);
+
   return {
+    createLayer,
     openPopups,
     installResizeWatcher,
     highlightElement, clearHighlight,

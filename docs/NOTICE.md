@@ -25,6 +25,7 @@ is no longer one of them, it was deleted along with the rest of the gaze path . 
 | `src/libs/jszip.min.js` | MIT or GPLv3 (dual); bundles pako (MIT) | Stuk |
 | `src/libs/fonts/literata-*.woff2` | **SIL OFL 1.1**, `OFL-Literata.txt` alongside | 2017 The Literata Project Authors |
 | `src/libs/fonts/atkinson-next-*.woff2` | **SIL OFL 1.1**, `OFL-AtkinsonHyperlegibleNext.txt` alongside | 2020-2024 The Atkinson Hyperlegible Next Project Authors |
+| five plant drawings in `src/shared/plants.js` | MIT | Praveen Juge, [Vadivam](https://github.com/praveenjuge/vadivam) |
 | `src/libs/wordfreq/google-10000-english.txt` | Public domain (source texts, via Project Gutenberg) | Frequencies computed by this project, see below |
 | `src/libs/wordfreq/common-words-{fr,es,de,pt,it}.js` | **CC BY-SA 4.0** (share-alike, attribution) | Hermit Dave, FrequencyWords 2018, counted over OpenSubtitles; the top 5,000 words per language, see below |
 

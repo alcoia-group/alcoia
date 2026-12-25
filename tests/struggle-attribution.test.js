@@ -27,7 +27,7 @@ async function setup({ rule = false, monitor = {}, scrollRoot } = {}) {
     setCogState: (l) => states.push(l),
     // what the state was when each paragraph was handed over as read
     onParagraphRead: vi.fn(() => {}), onStruggle: vi.fn(), onIntervention: vi.fn(async () => true),
-    learnerEstimateFor: vi.fn(() => null),
+    learnerEstimateFor: vi.fn(() => null), onUnsure: vi.fn(),
   };
   const next = [];
   const comprehensionMonitor = { enterParagraph: vi.fn(), leaveParagraph: vi.fn(() => next.shift() ?? null), onScroll: vi.fn(() => null), resetParagraph: vi.fn(), ...monitor };
@@ -144,13 +144,15 @@ describe('scrolling back a little', () => {
     expect(orch.getState().label).toBe('unknown');
   });
 
-  it('is the second piece of evidence after a slow paragraph', async () => {
+  it('after a slow paragraph is still only a maybe: a mark, no card, nothing reported', async () => {
     const { host, blocks, go, next, orch } = await setup({ rule: true });
     next.push(slow(blocks[0].el));
     go(1);
     expect(host.onStruggle).not.toHaveBeenCalled();
     orch.pumpSignals({ type: 'backtrack', backtrackPx: 200 });
-    expect(host.onStruggle).toHaveBeenCalledWith('Alpha paragraph text', 0, null, null);
+    expect(host.onUnsure).toHaveBeenCalledWith(blocks[0].el, 0);
+    expect(host.onStruggle).not.toHaveBeenCalled();
+    expect(host.onIntervention).not.toHaveBeenCalled();
   });
 });
 
@@ -180,5 +182,55 @@ describe('waiting for a pause', () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(done).toBe(false);
     field.remove();
+  });
+});
+
+describe('sure gets a card, unsure gets a mark', () => {
+  it('one slow paragraph with nothing behind it is marked and never reported', async () => {
+    const { host, blocks, go, next, orch } = await setup({ rule: true });
+    next.push(slow(blocks[0].el));
+    go(1);
+    expect(host.onUnsure).toHaveBeenCalledWith(blocks[0].el, 0);
+    expect(host.onStruggle).not.toHaveBeenCalled();
+    expect(orch.getState().label).toBe('unknown');
+  });
+
+  it('a second slow paragraph makes it sure: that one gets the card', async () => {
+    const { host, blocks, go, next } = await setup({ rule: true });
+    next.push(slow(blocks[0].el)); go(1);
+    next.push(slow(blocks[1].el)); go(2);
+    expect(host.onStruggle).toHaveBeenCalledWith('Bravo paragraph text', 1, null, null);
+    await vi.waitFor(() => expect(host.onIntervention).toHaveBeenCalledTimes(1));
+    expect(host.onUnsure).toHaveBeenCalledTimes(1);
+  });
+
+  it('going back once is a mark; going back to the same paragraph again is a card', async () => {
+    const { host, blocks, orch } = await setup();
+    const reread = (n) => ({ type: 'regression', subtype: 'reread', el: blocks[0].el, text: 'Alpha paragraph text', sameIndexRereadCount: n });
+    orch.pumpSignals(reread(1));
+    expect(host.onUnsure).toHaveBeenCalledWith(blocks[0].el, 0);
+    expect(host.onStruggle).not.toHaveBeenCalled();
+    orch.pumpSignals(reread(2));
+    await vi.waitFor(() => expect(host.onIntervention).toHaveBeenCalled());
+    expect(host.onStruggle).toHaveBeenCalled();
+  });
+
+  it('a pace compared only with a general speed is not sure', async () => {
+    const { host, blocks, go, next } = await setup();
+    next.push({ ...slow(blocks[0].el), reliability: { basis: 'generic' } });
+    go(1);
+    expect(host.onUnsure).toHaveBeenCalled();
+    expect(host.onStruggle).not.toHaveBeenCalled();
+  });
+
+  it('sure, but too soon after the last card: the help waits as a mark, already counted', async () => {
+    const { host, blocks, go, next } = await setup();
+    next.push(slow(blocks[0].el)); go(1);
+    await vi.waitFor(() => expect(host.onIntervention).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    go(2);
+    next.push(slow(blocks[2].el)); go(3);
+    await vi.waitFor(() => expect(host.onUnsure).toHaveBeenCalledWith(blocks[2].el, 2, { reported: true }));
+    expect(host.onIntervention).toHaveBeenCalledTimes(1);
   });
 });

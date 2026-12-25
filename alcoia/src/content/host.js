@@ -30,6 +30,7 @@
  */
 
 import { t, uiLang, isRtl } from '../shared/i18n.js';
+import { growthLine, plantOf } from '../shared/plants.js';
 import { contextLineFor } from '../shared/context-line.js';
 import { whyFor } from '../shared/why-this.js';
 import { holdClassOf } from '../shared/hold-class.js';
@@ -132,6 +133,19 @@ export async function createHost(deps) {
       ...(['free_recall', 'scenario'].includes(e.startLevel) ? { startLevel: e.startLevel } : {}),
     });
   }
+  /* What the answer did, under the card: the plant for the idea it was about, and, when it applies, the dated line about
+   * having found it hard before. One quiet line, no score. A wrong answer adds nothing here: a plant never shrinks. */
+  function noteAfterAnswer(r) {
+    if (!r) return;
+    const lang = uiLang();
+    const icon = plantOf(r.growth?.stage)?.path ?? null;
+    if (r.thenAndNow?.missedAt) {
+      ui.addNoteToQuestionCard(t('then.line', lang, { date: friendlyDate(r.thenAndNow.missedAt, lang) }), { icon });
+      if (!r.growth || r.growth.stage === r.growth.from) return; // the dated line already says it went well
+    }
+    const line = growthLine(r.growth, t, lang);
+    if (line) ui.addNoteToQuestionCard(line, { icon });
+  }
   let submitOutcome = () => {};
   let submitReason = () => {};
   if (assignmentId && getSession) {
@@ -162,7 +176,7 @@ export async function createHost(deps) {
       return outcomesManager.submit(fields)
         .then((r) => {
           if (r && r.learnerEstimate) noteLearnerEstimate(r.learnerEstimate);
-          if (r && r.thenAndNow && r.thenAndNow.missedAt) { try { ui.addNoteToQuestionCard(t('then.line', uiLang(), { date: friendlyDate(r.thenAndNow.missedAt, uiLang()) })); } catch (e) { /* the note is optional */ } }
+          try { noteAfterAnswer(r); } catch (e) { /* the note is optional */ }
           return r;
         })
         .catch(() => null);
@@ -211,6 +225,7 @@ export async function createHost(deps) {
   // reading. It carries no text, only the paragraph number and its content hash, like every other outcome.
   const struggledUnits = new Set();
   const helpedUnits = new Set();
+  const markedUnits = new Set(); // paragraphs with a mark in the margin: not known to be hard, so not called smooth either
   const smoothSent = new Set();
   const SMOOTH_MIN_WORDS = 20;
   const SMOOTH_MAX_WPM = 900; // faster than this is skimming, not reading, so it is not recorded as smooth
@@ -1982,6 +1997,7 @@ export async function createHost(deps) {
       });
       if (shown && style) noteStyleShown(mode, style, identity.paragraphKey);
       if (shown) noteHelpUsed(identity.paragraphKey, mode === 'relate' ? 'relate' : style || '_default');
+      if (shown) margin?.remove(identity.paragraphKey); // helped: the mark has done its job
       // The passage's key words stay marked on the page while the reader works through it (Settings can turn this off;
       // hover shows an x and a click removes a mark). Only when the card is about a paragraph element on the page.
       if (shown && el && s().autoKeyTerms !== false) {
@@ -2008,6 +2024,56 @@ export async function createHost(deps) {
     } finally {
       automaticInterventionGuard.release();
     }
+  }
+
+  /* Marks in the margin (margin-marks.js): the reader can open one for an explanation of that paragraph, or leave it. */
+  const MARK_SEEN_KEY = 'sra_mark_explained';
+  const marksModule = await loadModule('src/content/margin-marks.js');
+  const margin = typeof ui.createLayer !== 'function' ? null : marksModule.createMarginMarks({
+    createLayer: () => ui.createLayer(),
+    scrollBox: () => (document.documentElement.classList.contains('is-fullscreen') ? document.querySelector('.annotator') : null),
+    words: { get help() { return t('mark.help', uiLang()); }, get first() { return t('mark.first', uiLang()); } },
+    // Said once, ever: what the mark is.
+    explainOnce: async () => {
+      const got = await new Promise((resolve) => chrome.storage.local.get({ [MARK_SEEN_KEY]: false }, resolve));
+      if (got[MARK_SEEN_KEY]) return false;
+      chrome.storage.local.set({ [MARK_SEEN_KEY]: true });
+      return true;
+    },
+    onOpen: (data, el) => openMark(data, el),
+  });
+
+  async function addMark(el, paragraphIndex, reported) {
+    if (!margin || !s().assistantEnabled || s().showInterventions === false) return;
+    // A reader who turned cards away twice on this page asked to be left alone. "?" at the bottom is still there.
+    if ((orchestratorRef?.interventionPolicy?.stats?.().quietStage ?? 0) >= 2) return;
+    const text = String(el?.innerText || el?.textContent || '').trim();
+    if (wordCount(text) < 20) return;
+    const identity = computeIdentity(text);
+    const est = learnerEstimates.get(identity.knowledgeUnitId);
+    if (est?.action === 'abstain') return; // they have shown they know this one
+    if (!reported && identity.knowledgeUnitId) markedUnits.add(identity.knowledgeUnitId);
+    if (await snoozeControl.isActive()) return;
+    if (margin.add(identity.paragraphKey, el, { text, paragraphIndex, reported, identity })) {
+      try { decisionLog.record({ kind: 'mark_shown' }); } catch (e) {}
+    }
+  }
+
+  /* Opening a mark is the reader saying "yes, this one": it is counted as difficulty now, and answered with an explanation
+   * (a repair when their last answer here was wrong), through the same path as any help they ask for. */
+  async function openMark(data, el) {
+    const { text, paragraphIndex, identity } = data;
+    if (!data.reported) { data.reported = true; host.onStruggle(text, paragraphIndex, null, null); }
+    try { decisionLog.record({ kind: 'mark_opened' }); } catch (e) {}
+    const est = learnerEstimates.get(identity.knowledgeUnitId);
+    const kind = est?.action === 'intervene' && est.kind === 'repair' ? 'repair' : 'explain';
+    const decision = {
+      allow: true, action: 'ask', policyAction: kind, selfReported: true, reason: 'the reader opened a margin mark',
+      evidence: [], paragraphKey: identity.paragraphKey, interventionId: interventionIdModule.generateInterventionId(),
+    };
+    const shown = await handleExplainOrRepair(kind, decision, { signal: { text } }, el, paragraphIndex);
+    if (shown) orchestratorRef?.interventionPolicy?.record(decision);
+    return shown === true;
   }
 
   /* Intelligence-architecture audit, step 7 -- a due retention item becomes
@@ -2148,7 +2214,12 @@ export async function createHost(deps) {
    *     what stayed. A paragraph is asked about at most once per session.
    * Questions alternate between multiple choice and fill-in-the-blank (choose the word). */
   const PROBE_FIRST_WORDS = 500;
-  const PROBE_EVERY_WORDS = 1000;
+  // Then 500 words after the last card of any kind, or at the end of a section when that comes first, as long as there was
+  // enough in it to ask about (owner decision, 25 December 2026). The gap between cards still applies on top.
+  const PROBE_EVERY_WORDS = 500;
+  const PROBE_SECTION_MIN_WORDS = 150;
+  // About one question for every 500 words read, so checks twice as often are not twice the questions.
+  const probeSize = () => Math.max(1, Math.min(PROBE_CAROUSEL_CAP, Math.round(probe.words / PROBE_EVERY_WORDS)));
   const PROBE_MIN_PARAGRAPH_WORDS = 30;
   // A quick check never appears within this long after a normal card, and if both are due at once the normal
   // card goes first (the check simply waits for the next paragraph).
@@ -2240,7 +2311,7 @@ export async function createHost(deps) {
     if (words < SMOOTH_MIN_WORDS || !(dwellMs > 0)) return;
     if (words / (dwellMs / 60000) > SMOOTH_MAX_WPM) return;
     const unit = knowledgeUnitModule.computeKnowledgeUnitId(text);
-    if (!unit || smoothSent.has(unit) || struggledUnits.has(unit) || helpedUnits.has(unit)) return;
+    if (!unit || smoothSent.has(unit) || struggledUnits.has(unit) || helpedUnits.has(unit) || markedUnits.has(unit)) return;
     smoothSent.add(unit);
     submitOutcome({ paragraphIndex, struggled: false, reached: true, source: 'inline', knowledgeUnitId: unit });
   }
@@ -2279,12 +2350,13 @@ export async function createHost(deps) {
   const PROBE_CAROUSEL_CAP = 3;
   async function runProbeCarousel(choices, first, decision) {
     if (!assignmentId) return false;
+    const size = probeSize();
     // Spread out, no repeated idea, new before already-tested (carousel-pick.js). A paragraph with no stored question, or one
     // that repeats an idea already in the run, falls through to the next.
-    const order = carouselPick.orderCandidates(choices.map((c) => ({ ...c, hasEvidence: learnerEstimates.has(c.identity?.knowledgeUnitId) })), PROBE_CAROUSEL_CAP);
+    const order = carouselPick.orderCandidates(choices.map((c) => ({ ...c, hasEvidence: learnerEstimates.has(c.identity?.knowledgeUnitId) })), size);
     const queue = [];
     for (const c of order) {
-      if (queue.length >= PROBE_CAROUSEL_CAP) break;
+      if (queue.length >= size) break;
       if (queue.some((k) => carouselPick.sameIdea(k.text, c.text))) continue;
       const qs = await fetchQuestions(c.text, { bankOnly: true });
       if (qs.length) queue.push({ ...c, question: pickVariant(qs) });
@@ -2342,7 +2414,7 @@ export async function createHost(deps) {
   }
   let carouselAnswered = null;
 
-  async function checkProbe(text, paragraphIndex) {
+  async function checkProbe(text, paragraphIndex, sectionEnd = false) {
     if (!assignmentId || !getSession || !text) return;
     const key = text.slice(0, 80).trim();
     if (!probe.counted.has(key)) {
@@ -2354,8 +2426,9 @@ export async function createHost(deps) {
         if (probe.read.length > PROBE_READ_CAP) probe.read.shift();
       }
     }
-    if (probe.words < probe.nextAt || probe.busy) return;
-    if (wordCount(text) < PROBE_MIN_PARAGRAPH_WORDS) return; // wait for a substantive paragraph
+    const sectionDue = sectionEnd && probe.words >= PROBE_SECTION_MIN_WORDS * (probeProfile()?.cooldownFactor ?? 1);
+    if ((probe.words < probe.nextAt && !sectionDue) || probe.busy) return;
+    if (wordCount(text) < PROBE_MIN_PARAGRAPH_WORDS && !sectionDue) return; // wait for a substantive paragraph
     if (!s().assistantEnabled || !orchestratorRef?.interventionPolicy) return;
     // Same "Show intervention popups" view-only switch as onIntervention and
     // checkRetentionCandidate — a quick check is still a card on screen.
@@ -2554,7 +2627,7 @@ export async function createHost(deps) {
     // plain, synchronous getter — no new state is created here, this reads
     // straight through to ui-controller.js's own openPopups.
     isQuestionCardVisible: () => ui.hasVisibleQuestionCard(),
-    onParagraphRead: (text, dwellMs, paragraphIndex) => {
+    onParagraphRead: (text, dwellMs, paragraphIndex, { sectionEnd = false } = {}) => {
       sessionRecall.recordRead(text, dwellMs, paragraphIndex);
       // Intelligence-architecture audit, step 7 -- fire-and-forget, same
       // pattern as submitOutcome/reportIntervention elsewhere in this
@@ -2570,10 +2643,14 @@ export async function createHost(deps) {
       if (transferPreferred) checkTransferCandidate(text, paragraphIndex).catch(() => {});
       checkRetentionCandidate(text, paragraphIndex).catch(() => {});
       if (!transferPreferred) checkTransferCandidate(text, paragraphIndex).catch(() => {});
-      checkProbe(text, paragraphIndex).catch(() => {});
+      checkProbe(text, paragraphIndex, sectionEnd).catch(() => {});
       try { noteSmoothReading(text, dwellMs, paragraphIndex); } catch (e) { /* never blocks reading */ }
       checkPrediction(text).catch(() => {});
     },
+    // Maybe hard, not sure (or sure, but a card would come too soon): a mark in the margin. `reported` says the paragraph
+    // was already counted as difficulty, so opening the mark must not count it twice.
+    onUnsure: (el, paragraphIndex, { reported = false } = {}) => { addMark(el, paragraphIndex, reported).catch(() => {}); },
+    onRouteChange: () => { try { margin?.clear(); } catch (e) {} },
     onReturnCheck: (blurMs) => { checkReturnCheck(blurMs).catch(() => {}); },
     onStruggle: (text, paragraphIndex, substate, selfReported) => {
       sessionRecall.recordStruggle(text);
