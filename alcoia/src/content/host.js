@@ -1797,7 +1797,7 @@ export async function createHost(deps) {
   // card that cannot be made stays silent, as before.
   function helpUnavailable(decision) {
     if (decision?.selfReported !== true) return;
-    try { ui.showStatusToast(t('help.unavailable', uiLang())); } catch (e) {}
+    try { ui.showStatusToast(t('help.unavailable', uiLang()), 6000); } catch (e) {}
   }
 
   async function handleAsk(decision, state, target, paragraphIndex) {
