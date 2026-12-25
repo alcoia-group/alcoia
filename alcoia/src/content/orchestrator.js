@@ -242,6 +242,7 @@ export async function createOrchestrator(deps) {
     if (!transition) return;
 
     let speedSignal = null;
+    let paragraphRead = null;
     if (transition.left) {
       // Feeds intervention-policy's session cap — content read earns budget.
       try {
@@ -264,9 +265,7 @@ export async function createOrchestrator(deps) {
         // question generated from a candidate it selects can carry a real
         // paragraph_index when reporting a quiz outcome under assignment
         // context.
-        if (host.onParagraphRead) {
-          try { host.onParagraphRead(leftText, transition.left.dwellMs, transition.left.index); } catch (e) {}
-        }
+        paragraphRead = () => { try { host.onParagraphRead?.(leftText, transition.left.dwellMs, transition.left.index); } catch (e) {} };
       }
       // Feeds coverage-gate.js — "read enough to offer the quiz on".
       try {
@@ -295,6 +294,9 @@ export async function createOrchestrator(deps) {
     try { scrollRegression.update(transition); } catch (e) {}
     try { progressionEntropy.update(transition); } catch (e) {}
     pumpSignals(speedSignal);
+    // Last, once it is known whether this paragraph was hard. A routine check offered from here used to go up first and
+    // take the help card's place, and a hard paragraph was first sent as read without trouble.
+    paragraphRead?.();
   }
 
   // The reader selected text and asked for help on it: make the paragraph that holds the selection the one being read,

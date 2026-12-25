@@ -78,6 +78,18 @@ describe('a struggle belongs to the paragraph it happened on', () => {
   });
 });
 
+describe('help comes before a routine check', () => {
+  it('a hard paragraph is known to be hard before it is handed over as read', async () => {
+    const { host, blocks, go, next, states } = await setup();
+    next.push(slow(blocks[0].el));
+    let atRead = null;
+    host.onParagraphRead.mockImplementation(() => { atRead = states.at(-1); });
+    go(1);
+    expect(atRead).toBe('struggling');
+    expect(host.onStruggle.mock.invocationCallOrder[0]).toBeLessThan(host.onParagraphRead.mock.invocationCallOrder[0]);
+  });
+});
+
 describe('a struggle ends', () => {
   it('once another paragraph has been read without trouble, and before that paragraph is handed over as read', async () => {
     const { host, blocks, go, next, orch, states } = await setup();
