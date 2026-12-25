@@ -48,7 +48,7 @@ beforeAll(async () => {
     },
   });
   vi.stubGlobal('ALCOIA_CONFIG', {
-    WEB_APP_ORIGIN: 'https://alcoia.app', LTI_READER_ORIGIN: 'https://alcoia.app',
+    BACKEND_ORIGIN: 'https://server.alcoia.invalid', WEB_APP_ORIGIN: 'https://alcoia.app', LTI_READER_ORIGIN: 'https://alcoia.app',
     EXTENSION_SESSION_EXCHANGE_URL: 'https://server.alcoia.invalid/x', SESSION_STORAGE_KEY: 'sra_session',
     SUMMARIZE_URL: 'https://server.alcoia.invalid/api/summarize',
   });
@@ -130,5 +130,33 @@ describe('site access messages', () => {
     expect(chrome.tabs.create).not.toHaveBeenCalled();
     installedListener({ reason: 'install' });
     expect(chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://test/src/popup/welcome.html' });
+  });
+});
+
+describe('the worker relays only to our own server', () => {
+  it.each(['https://intranet.example.com/', 'https://server.alcoia.invalid.evil.example/api', 'http://server.alcoia.invalid/api', 'file:///etc/passwd', 'x', undefined])(
+    'refuses %s', async (url) => {
+      const f = vi.fn();
+      vi.stubGlobal('fetch', f);
+      expect((await send({ action: 'proxyFetch', url }, 'https://blog.example.com/post')).error).toBe('address_not_allowed');
+      if (url) expect((await send({ action: 'apiPost', url, token: 't' }, 'https://blog.example.com/post')).error).toBe('address_not_allowed');
+      expect(f).not.toHaveBeenCalled();
+    },
+  );
+  it('opens web pages and its own pages in a tab, never a script or data address', async () => {
+    chrome.tabs.create.mockClear();
+    for (const url of ['javascript:alert(1)', 'data:text/html,x', undefined]) await send({ action: 'openTab', url });
+    expect(chrome.tabs.create).not.toHaveBeenCalled();
+    await send({ action: 'openTab', url: 'https://example.com/a' });
+    await send({ action: 'openTab', url: 'chrome-extension://test/src/popup/notes.html' });
+    expect(chrome.tabs.create).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the document viewers', () => {
+  it.each(['src/pdf-viewer/viewer.js', 'src/pptx-viewer/viewer.js'])('%s escapes an error message and opens document addresses only', (p) => {
+    const src = read(p);
+    expect(src).not.toMatch(/\$\{e\.message\}/);
+    expect(src).toContain('/^(https?|file|blob):/i.test(fileUrl)');
   });
 });

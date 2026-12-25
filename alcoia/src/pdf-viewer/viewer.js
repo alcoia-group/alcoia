@@ -27,6 +27,8 @@ let bridge = null;
   const params  = new URLSearchParams(location.search);
   const fileUrl = params.get('src');
   if (!fileUrl) { showError('No PDF source specified.'); return; }
+  // Any site can link here with an address of its own choosing, so only document addresses are opened.
+  if (!/^(https?|file|blob):/i.test(fileUrl)) { showError('This address cannot be opened here.'); return; }
 
   // Item S6/E4 follow-up: the Assignments entry point opens a signed
   // download URL here — pdfjsLib.getDocument({url}) below already fetches
@@ -143,7 +145,7 @@ let bridge = null;
     // not fix a permission or corruption problem the way it can for a
     // fetch-layer failure on the web.
     if (/^https?:\/\//i.test(fileUrl)) { openWithoutAlcoia(); return; }
-    showError(`Could not load PDF: ${e.message}<br><br>
+    showError(`Could not load PDF: ${escHtml(e.message)}<br><br>
       Make sure "Allow access to file URLs" is enabled for alcoia in
       <code>chrome://extensions</code>.`);
     return;

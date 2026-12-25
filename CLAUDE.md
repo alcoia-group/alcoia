@@ -83,3 +83,8 @@ Same day, owner decision: a right answer is green (`--alc-right`) and a wrong on
 
 ## 25 December 2026: an explanation starts from what the reader already knows
 The server's estimates may carry `heldIdea` / `prerequisiteIdea` with a name, and since today the evidence can come from another reading. `handleExplainOrRepair` sends it with the request (it is part of both caches' keys, so it never replaces the ordinary explanation) and the card opens with one line: "Starts from price elasticity, which you answered well before" or "Starts with ..., which this part builds on" (`card.startsKnown`, `card.startsFirst`, 12 languages, not reviewed by native speakers). A paragraph with such an idea gets this instead of the `relate` card. Not checked on a real web page or with a real model.
+
+## 26 December 2026: security pass
+- The background worker's two relays (`proxyFetch`, `summarize`/`apiPost`) reach `BACKEND_ORIGIN` only (and `localhost` in an unpacked copy), and `openTab` opens web, file and extension addresses only. A new relayed address on another host will be refused with `address_not_allowed`.
+- The PDF and PowerPoint viewer pages can be opened by any site with any `src`, so they open only http, https, file and blob addresses and escape error messages before showing them.
+Tests: `tests/background-sensitive.test.js`. Not checked inside a built extension on a real page.

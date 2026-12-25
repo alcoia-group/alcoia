@@ -9,6 +9,8 @@
   const params  = new URLSearchParams(location.search);
   const fileUrl = params.get('src');
   if (!fileUrl) { showError('No PPTX source specified.'); return; }
+  // Any site can link here with an address of its own choosing, so only document addresses are opened.
+  if (!/^(https?|file|blob):/i.test(fileUrl)) { showError('This address cannot be opened here.'); return; }
 
   document.getElementById('filename').textContent =
     decodeURIComponent(fileUrl.split('/').pop() || fileUrl);
@@ -57,7 +59,7 @@
       slides.push(parseSlide(xml));
     }
   } catch (e) {
-    showError(`Could not load PPTX: ${e.message}<br><br>
+    showError(`Could not load PPTX: ${escHtml(e.message)}<br><br>
       Make sure "Allow access to file URLs" is enabled for alcoia in <code>chrome://extensions</code>.`);
     return;
   }
@@ -145,6 +147,9 @@
   function updateInfo(cur, total) {
     document.getElementById('slide-info').textContent = `Slide ${cur} of ${total}`;
   }
+
+  // Any site can open this page with an address of its own, and an error message can repeat it.
+  function escHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
   function showError(msg) {
     document.getElementById('status').style.display = 'none';
