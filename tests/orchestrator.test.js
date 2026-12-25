@@ -203,8 +203,8 @@ describe('createOrchestrator(): onStruggle carries substate/selfReported (13g wi
  * reads host.isQuestionCardVisible() and threads it into
  * interventionPolicy.evaluate()'s ctx, rather than the gate only being
  * exercised at the intervention-policy.js unit level (see that file's own
- * tests for the exhaustive candidate-strength coverage). A response-type
- * signal is used deliberately: it asserts STRUGGLING at 0.95 confidence,
+ * tests for the exhaustive candidate-strength coverage). A too-slow
+ * signal is used deliberately: it asserts STRUGGLING at 0.70 confidence,
  * clear of every Step 8 evidence-strength/backoff gate on its own, so a
  * denial here can only be explained by the new active-card check. */
 describe('createOrchestrator(): host.isQuestionCardVisible() gates onIntervention (step 9A)', () => {
@@ -221,7 +221,7 @@ describe('createOrchestrator(): host.isQuestionCardVisible() gates onInterventio
     const host = stubHost({ isQuestionCardVisible: vi.fn(() => false), onIntervention: vi.fn(async () => true) });
     const orch = await makeOrch(host);
 
-    orch.stateEngine.update({ reading: { type: 'response', subtype: 'incorrect', correct: false } });
+    orch.stateEngine.update({ reading: { type: 'speed_mismatch', subtype: 'too_slow' } });
     await vi.waitFor(() => expect(host.onIntervention).toHaveBeenCalled());
     expect(host.isQuestionCardVisible).toHaveBeenCalled();
   });
@@ -230,7 +230,7 @@ describe('createOrchestrator(): host.isQuestionCardVisible() gates onInterventio
     const host = stubHost({ isQuestionCardVisible: vi.fn(() => true), onIntervention: vi.fn(async () => true) });
     const orch = await makeOrch(host);
 
-    orch.stateEngine.update({ reading: { type: 'response', subtype: 'incorrect', correct: false } });
+    orch.stateEngine.update({ reading: { type: 'speed_mismatch', subtype: 'too_slow' } });
     await vi.waitFor(() => expect(host.isQuestionCardVisible).toHaveBeenCalled());
     expect(host.onIntervention).not.toHaveBeenCalled();
   });
@@ -240,7 +240,7 @@ describe('createOrchestrator(): host.isQuestionCardVisible() gates onInterventio
     expect(host.isQuestionCardVisible).toBeUndefined();
     const orch = await makeOrch(host);
 
-    orch.stateEngine.update({ reading: { type: 'response', subtype: 'incorrect', correct: false } });
+    orch.stateEngine.update({ reading: { type: 'speed_mismatch', subtype: 'too_slow' } });
     await vi.waitFor(() => expect(host.onIntervention).toHaveBeenCalled());
   });
 });
@@ -255,7 +255,7 @@ describe('createOrchestrator(): host.learnerEstimateFor() reaches the policy (St
       host,
     });
   }
-  const fail = { reading: { type: 'response', subtype: 'incorrect', correct: false } };
+  const fail = { reading: { type: 'speed_mismatch', subtype: 'too_slow' } };
 
   it('an "abstain" estimate withholds an interruption the signal alone would have shown', async () => {
     const learnerEstimateFor = vi.fn(() => ({ level: 'established', action: 'abstain', kind: 'retrieve', reason: 'established_recently' }));
