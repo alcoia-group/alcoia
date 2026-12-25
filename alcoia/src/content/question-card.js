@@ -651,6 +651,7 @@ export function createQuestionCard(deps = {}) {
         <button class="sra-ctrl-btn sra-close-btn" title="${esc(L('card.dismiss'))}">✕</button>
       </div>
       <div class="sra-popup-body">
+        ${context.startsFrom?.idea ? `<div class="sra-q-about">${esc(L(context.startsFrom.key, { idea: context.startsFrom.idea }))}</div>` : ''}
         ${context.focusSentence ? `<div class="sra-q-about">${esc(L('card.aboutSentence'))}</div>` : ''}
         <div class="sra-q-explain sra-explain-text" data-ai-generated="true">${context.focusSentence ? esc(text) : renderHighlightedExplanation(text, esc)}</div>
         ${everyday ? `<div class="sra-q-everyday"><div class="sra-q-about">${esc(L('card.everyday'))}</div><div class="sra-q-explain">${esc(everyday)}</div></div>` : ''}

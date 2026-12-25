@@ -117,6 +117,7 @@ export async function createHost(deps) {
   // knowledgeUnitId -> { level, confidence, action, kind, reason } as last stated by the server. Read by
   // learnerEstimateFor() below, which orchestrator.js passes to the intervention policy. Never persisted.
   const learnerEstimates = new Map();
+  const ideaName = (n) => (typeof n === 'string' ? n.trim().slice(0, 80) : '');
   function noteLearnerEstimate(e) {
     if (!e || typeof e.knowledgeUnitId !== 'string' || !e.knowledgeUnitId) return;
     if (e.action !== 'abstain' && e.action !== 'gather' && e.action !== 'intervene') return;
@@ -126,8 +127,8 @@ export async function createHost(deps) {
       ...(e.light === true ? { light: true } : {}),
       // A claim of the reading the learner has shown they hold, or an earlier one this paragraph rests on that they
       // have not: the document's own text, used only to aim an explanation (start from it / explain it first).
-      ...(typeof e.heldIdea === 'string' && e.heldIdea.trim() ? { heldIdea: e.heldIdea.trim().slice(0, 400) } : {}),
-      ...(typeof e.prerequisiteIdea === 'string' && e.prerequisiteIdea.trim() ? { prerequisiteIdea: e.prerequisiteIdea.trim().slice(0, 400) } : {}),
+      ...(typeof e.heldIdea === 'string' && e.heldIdea.trim() ? { heldIdea: e.heldIdea.trim().slice(0, 400), heldIdeaName: ideaName(e.heldIdeaName) } : {}),
+      ...(typeof e.prerequisiteIdea === 'string' && e.prerequisiteIdea.trim() ? { prerequisiteIdea: e.prerequisiteIdea.trim().slice(0, 400), prerequisiteIdeaName: ideaName(e.prerequisiteIdeaName) } : {}),
       ...(e.concept && typeof e.concept === 'object' ? { concept: e.concept } : {}),
       // Where the question ladder starts on this paragraph when nothing was answered on it this session.
       ...(['free_recall', 'scenario'].includes(e.startLevel) ? { startLevel: e.startLevel } : {}),
@@ -1920,14 +1921,15 @@ export async function createHost(deps) {
       // at how the ideas connect; any other explanation, and every repair, is unchanged.
       // (A connection note already shown on this paragraph is not repeated: the next card is a plain explanation.)
       const usedHere = helpUsedOn(identity.paragraphKey);
-      const relate = kind !== 'repair' && hasRelationCues(text) && !usedHere.has('relate');
+      // With an idea to start from, the explanation already is the connection, made from what this reader knows.
+      const est = learnerEstimates.get(identity.knowledgeUnitId);
+      const relate = kind !== 'repair' && hasRelationCues(text) && !usedHere.has('relate') && !est?.heldIdea && !est?.prerequisiteIdea;
       const mode = kind === 'repair' ? 'repair' : decision?.summaryMode === 'simplify' ? 'simplify' : relate ? 'relate' : 'explain_more';
       // The way of explaining is chosen from THIS learner's own results (their account profile), mostly the best so far and
       // sometimes another so the order can change. Only explain and repair have styles; with no profile there is none.
       // The KIND of difficulty picks the layout when it is clear. Someone who said "I don't know" needs the idea built from
       // an example, step by step, not a different wording; everything else keeps the learner's own learned order.
-      const kindEst = learnerEstimates.get(identity.knowledgeUnitId);
-      const preferStyles = kindEst?.reason === 'said_dont_know' ? ['example_first', 'step_by_step'] : null;
+      const preferStyles = est?.reason === 'said_dont_know' ? ['example_first', 'step_by_step'] : null;
       // Plainer on each later card for the same paragraph: the first card keeps the ordinary everyday-words wording, a
       // second asks for no jargon, a third for the smallest steps. Only the words change, never the facts.
       const helpsSoFar = [...usedHere].filter((t) => t.startsWith('#')).length;
@@ -1940,10 +1942,12 @@ export async function createHost(deps) {
         ? keyTermsModule.centralSentence(text) : null;
       // From the reading's own claims (document graph, via the estimates): a repair whose paragraph rests on an earlier
       // idea the learner has not shown they hold explains that idea first; otherwise an explanation starts from an idea
-      // they have shown they hold. Neither is sent for 'relate', which has its own shape. Both combine with the central
+      // they have shown they hold. Both combine with the central
       // sentence: the earlier or held idea is the starting point, the marked sentence is what gets explained.
-      const est = learnerEstimates.get(identity.knowledgeUnitId);
-      const ideaOpts = mode === 'relate' ? {} : est?.prerequisiteIdea ? { prerequisite: est.prerequisiteIdea } : est?.heldIdea ? { held: est.heldIdea } : {};
+      // Either idea may come from another reading: the server knows how this learner did on it there.
+      const ideaOpts = est?.prerequisiteIdea ? { prerequisite: est.prerequisiteIdea } : est?.heldIdea ? { held: est.heldIdea } : {};
+      const startsFrom = ideaOpts.prerequisite && est.prerequisiteIdeaName ? { key: 'card.startsFirst', idea: est.prerequisiteIdeaName }
+        : ideaOpts.held && est.heldIdeaName ? { key: 'card.startsKnown', idea: est.heldIdeaName } : null;
       const startedAt = Date.now();
       // The bottom of the ladder. Two explanations here have not been enough, so one written by a person comes before a
       // third from alcoia. With none to show, the plainest explanation is made as before.
@@ -1993,6 +1997,7 @@ export async function createHost(deps) {
         interventionId,
         why: relate ? null : whyFor(kind === 'repair' ? 'repair' : 'explain'),
         ...(focusSentence ? { focusSentence } : {}),
+        ...(startsFrom ? { startsFrom } : {}),
         ...(onFeedback ? { onFeedback } : {}),
       });
       if (shown && style) noteStyleShown(mode, style, identity.paragraphKey);

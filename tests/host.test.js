@@ -4285,6 +4285,27 @@ describe('ways of explaining adapt to this learner', () => {
     stopAdaptationSync();
   });
 
+  it('starts from an idea the reader showed in another reading, and the card says so', async () => {
+    const id = (await import('../alcoia/src/content/signals/knowledge-unit.js')).computeKnowledgeUnitId(PARA);
+    const est = (o) => [{ knowledgeUnitId: id, level: 'insufficient', confidence: 'none', action: 'gather', kind: 'retrieve', reason: 'no_evidence', ...o }];
+    const run = async (o) => {
+      const { calls, summarize } = setup(null, est(o));
+      const { host, stopAdaptationSync } = await createHost(deps());
+      await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith('/knowledge-state/estimates'))).toBe(true));
+      await new Promise((r) => setTimeout(r, 20));
+      await help(host, 1);
+      const line = queryAlcoia('.sra-popup-body .sra-q-about').textContent;
+      closeAll(); stopAdaptationSync();
+      return { body: summarize.at(-1), line };
+    };
+    const known = await run({ heldIdea: 'Buying responds to price.', heldIdeaName: 'Price elasticity' });
+    expect(known.body).toMatchObject({ mode: 'explain_more', held: 'Buying responds to price.' });
+    expect(known.line).toBe('Starts from Price elasticity, which you answered well before.');
+    const shaky = await run({ prerequisiteIdea: 'Buying responds to price.', prerequisiteIdeaName: 'Price elasticity' });
+    expect(shaky.body).toMatchObject({ prerequisite: 'Buying responds to price.' });
+    expect(shaky.line).toBe('Starts with Price elasticity, which this part builds on.');
+  });
+
   const PERSON = { id: 'src-1', type: 'link', title: 'A clear page', body: 'Read the second section.', url: 'https://example.org/x', sourceName: 'example.org', license: '', checkedOn: '2026-12-20' };
   const help = (host, n, action = 'explain') => host.onIntervention({ action: 'ask', policyAction: action, evidence: ['e'], interventionId: `iv_p${n}` }, {}, document.getElementById('t'), 2);
   const closeAll = () => document.querySelectorAll('.sra-close-btn').forEach((b) => b.click());
