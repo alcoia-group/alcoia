@@ -2340,7 +2340,7 @@ export async function createHost(deps) {
     if (!decision.allow) return;
     predictionsShown.add(p.unitId);
     const lead = t('pred.before', uiLang());
-    const shown = questionCard.showExplanation('explain', `${lead} ${p.prompt}`, { paragraphKey: `pred:${p.unitId}` });
+    const shown = questionCard.showExplanation('explain', `${lead} ${p.prompt}`, { paragraphKey: `pred:${p.unitId}`, isPrompt: true });
     if (shown) orchestratorRef.interventionPolicy.record(decision);
   }
 

@@ -620,6 +620,8 @@ export function createQuestionCard(deps = {}) {
    *
    * Returns true only if the card actually reached the screen — same
    * contract as show(). */
+  // context.isPrompt: the text is a question to think about ("Before you read on"), so no key words are marked in it and
+  // the reader is not told to check that the passage says the same.
   function showExplanation(kind, text, context = {}) {
     if (!text || typeof text !== 'string' || !text.trim()) return false;
 
@@ -653,9 +655,9 @@ export function createQuestionCard(deps = {}) {
       <div class="sra-popup-body">
         ${context.startsFrom?.idea ? `<div class="sra-q-about">${esc(L(context.startsFrom.key, { idea: context.startsFrom.idea }))}</div>` : ''}
         ${context.focusSentence ? `<div class="sra-q-about">${esc(L('card.aboutSentence'))}</div>` : ''}
-        <div class="sra-q-explain sra-explain-text" data-ai-generated="true">${context.focusSentence ? esc(text) : renderHighlightedExplanation(text, esc)}</div>
+        <div class="sra-q-explain sra-explain-text" data-ai-generated="true">${context.focusSentence || context.isPrompt ? esc(text) : renderHighlightedExplanation(text, esc)}</div>
         ${everyday ? `<div class="sra-q-everyday"><div class="sra-q-about">${esc(L('card.everyday'))}</div><div class="sra-q-explain">${esc(everyday)}</div></div>` : ''}
-        <div class="sra-q-about sra-q-check">${esc(L('card.checkText'))}</div>
+        <div class="sra-q-about sra-q-check">${esc(L(context.isPrompt ? 'card.byAi' : 'card.checkText'))}</div>
         ${why.html}
       </div>
       <div class="sra-popup-divider"></div>

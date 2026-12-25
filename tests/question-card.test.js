@@ -1197,6 +1197,15 @@ describe('showExplanation() everyday example', () => {
   });
 });
 
+describe('showExplanation() for a question to think about', () => {
+  it('marks no key words and does not ask whether the passage says the same', () => {
+    const ui = fakeUIWithKind();
+    createQuestionCard({ ui, esc, responseSignals: createResponseSignals() }).showExplanation('explain', 'Before you read on: what do you expect when similar goods are on sale?', { isPrompt: true });
+    expect(ui.root.querySelector('.sra-explain-text').children).toHaveLength(0);
+    expect(ui.root.querySelector('.sra-q-check').textContent).toBe('Written by AI and can be wrong.');
+  });
+});
+
 describe('what made you pick that one: asked only when the reader was sure and wrong', () => {
   const make = (over = {}) => {
     const ui = fakeUI();
