@@ -3893,6 +3893,74 @@ describe('scheduled quick checks (probes)', () => {
     expect(JSON.parse(calls.find((c) => c.url.endsWith('/interventions')).options.body).type).toBe('probe');
   });
 
+  it('asks at the end of a section when that comes before 500 words, and one question is enough there', async () => {
+    const { calls } = setup();
+    const host = await build();
+    host.onParagraphRead(para(0), 5000, 0); await flush();
+    host.onParagraphRead(para(1), 5000, 1); await flush();
+    expect(queryAlcoia('.sra-q-text')).toBeNull(); // about 200 words, still inside the section
+    host.onParagraphRead(para(2), 5000, 2, { sectionEnd: true });
+    await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
+    await vi.waitFor(() => expect(calls.filter((c) => c.url.endsWith('/interventions'))).toHaveLength(1));
+  });
+
+  it('a mark: nothing is sent until the reader opens it, then the paragraph counts as hard and an explanation comes', async () => {
+    const summaries = [];
+    chrome.runtime.sendMessage = vi.fn((msg, cb) => globalThis.__sendMessageImpl(msg, cb));
+    globalThis.__sendMessageImpl = (msg, cb) => {
+      if (msg.url?.includes('/api/summarize')) { summaries.push(msg.body); cb({ ok: true, data: { summary: 'Here is another way to see it.' } }); } else cb({ ok: true, data: {} });
+    };
+    const calls = [];
+    mockProxyFetch(vi.fn((url, options) => { calls.push({ url, options }); return { ok: true, status: 200, data: { candidates: [], estimates: [], recorded: true } }; }));
+    const host = await build();
+    const p = document.createElement('p'); p.textContent = para(0);
+    p.getBoundingClientRect = () => ({ left: 200, right: 800, top: 100, bottom: 200, width: 600, height: 100 });
+    document.body.appendChild(p);
+    host.onUnsure(p, 0);
+    await vi.waitFor(() => expect(queryAlcoia('.sra-mark')).not.toBeNull());
+    host.onParagraphRead(para(0), 40000, 0); // not known to be hard, so not called easy either
+    await flush();
+    const outcomes = () => calls.filter((c) => c.url.endsWith('/outcomes')).map((c) => JSON.parse(c.options.body));
+    expect(outcomes()).toHaveLength(0);
+    queryAlcoia('.sra-mark').click();
+    await vi.waitFor(() => expect(queryAlcoia('.sra-popup-body')?.textContent).toMatch(/another way to see it/));
+    await vi.waitFor(() => expect(outcomes()).toHaveLength(1));
+    expect(outcomes()[0]).toMatchObject({ struggled: true, paragraph_index: 0 });
+    expect(summaries).toHaveLength(1);
+    await vi.waitFor(() => expect(queryAlcoia('.sra-mark')).toBeNull());
+    expect(calls.filter((c) => c.url.endsWith('/interventions')).map((c) => JSON.parse(c.options.body).policy_action)).toEqual(['explain']);
+  });
+
+  it('no marks while help cards are switched off', async () => {
+    setup();
+    const host = await build({ settings: () => ({ assistantEnabled: true, showInterventions: false, backendUrl: 'https://x/api/summarize' }) });
+    const p = document.createElement('p'); p.textContent = para(0); document.body.appendChild(p);
+    host.onUnsure(p, 0);
+    await flush();
+    expect(queryAlcoia('.sra-mark')).toBeNull();
+  });
+
+  it('waits one paragraph when the last one was just marked as maybe hard', async () => {
+    setup();
+    const host = await build();
+    host.onParagraphRead(para(0), 5000, 0); await flush();
+    host.onParagraphRead(para(1), 5000, 1); await flush();
+    const p = document.createElement('p'); p.textContent = para(2); document.body.appendChild(p);
+    host.onUnsure(p, 2);
+    host.onParagraphRead(para(2), 5000, 2, { sectionEnd: true }); await flush();
+    expect(queryAlcoia('.sra-q-text')).toBeNull();
+    host.onParagraphRead(para(3), 5000, 3);
+    await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
+  });
+
+  it('a very short section is not worth a question', async () => {
+    setup();
+    const host = await build();
+    host.onParagraphRead(para(0), 5000, 0, { sectionEnd: true });
+    await flush(); await flush();
+    expect(queryAlcoia('.sra-q-text')).toBeNull();
+  });
+
   // Paragraphs about clearly different things (the carousel skips a paragraph that repeats an idea already picked).
   const TOPICS = ['astronomy telescopes galaxies nebulae', 'photosynthesis chloroplasts chlorophyll leaves', 'tectonic plates mantle volcanoes', 'aquifers groundwater porous sandstone', 'predators herbivores grasslands populations', 'vertebrates backbones evolved fossils'];
   const distinctPara = (i) => `${(TOPICS[i % TOPICS.length] + '. ').repeat(26)}`;
@@ -3910,10 +3978,15 @@ describe('scheduled quick checks (probes)', () => {
     const calls = [];
     mockProxyFetch(vi.fn((url, options) => { calls.push({ url, options }); return { ok: true, status: 200, data: { candidates: [], estimates: [], recorded: true } }; }));
     const host = await build();
-    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(distinctPara(i), 5000, i); await flush(); }
+    // About 1,100 words with no card yet (one was held back while the reader was struggling): two questions, not one.
+    const long = (i) => `${distinctPara(i)} ${distinctPara(i)}`;
+    host.setCogState('struggling');
+    for (let i = 0; i < 4; i += 1) { host.onParagraphRead(long(i), 5000, i); await flush(); }
+    expect(queryAlcoia('.sra-q-text')).toBeNull();
+    host.setCogState('on_pace');
+    host.onParagraphRead(long(4), 5000, 4);
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
-    expect(bodies.length).toBeGreaterThanOrEqual(2);
-    expect(bodies.length).toBeLessThanOrEqual(3);
+    expect(bodies.length).toBe(2);
     expect(bodies.every((b) => b.bank_only === true)).toBe(true);
     expect(queryAlcoia('.sra-popup-body').textContent).toMatch(/1 of [0-9]/);
     queryAllAlcoia('.sra-q-option')[0].click();
@@ -4210,6 +4283,27 @@ describe('ways of explaining adapt to this learner', () => {
     flush();
     await vi.waitFor(() => expect(events(calls).some((e) => e.scope === 'style' && e.key === 'explain_more:scenario' && e.shown === 1)).toBe(true));
     stopAdaptationSync();
+  });
+
+  it('starts from an idea the reader showed in another reading, and the card says so', async () => {
+    const id = (await import('../alcoia/src/content/signals/knowledge-unit.js')).computeKnowledgeUnitId(PARA);
+    const est = (o) => [{ knowledgeUnitId: id, level: 'insufficient', confidence: 'none', action: 'gather', kind: 'retrieve', reason: 'no_evidence', ...o }];
+    const run = async (o) => {
+      const { calls, summarize } = setup(null, est(o));
+      const { host, stopAdaptationSync } = await createHost(deps());
+      await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith('/knowledge-state/estimates'))).toBe(true));
+      await new Promise((r) => setTimeout(r, 20));
+      await help(host, 1);
+      const line = queryAlcoia('.sra-popup-body .sra-q-about').textContent;
+      closeAll(); stopAdaptationSync();
+      return { body: summarize.at(-1), line };
+    };
+    const known = await run({ heldIdea: 'Buying responds to price.', heldIdeaName: 'Price elasticity' });
+    expect(known.body).toMatchObject({ mode: 'explain_more', held: 'Buying responds to price.' });
+    expect(known.line).toBe('Starts from Price elasticity, which you answered well before.');
+    const shaky = await run({ prerequisiteIdea: 'Buying responds to price.', prerequisiteIdeaName: 'Price elasticity' });
+    expect(shaky.body).toMatchObject({ prerequisite: 'Buying responds to price.' });
+    expect(shaky.line).toBe('Starts with Price elasticity, which this part builds on.');
   });
 
   const PERSON = { id: 'src-1', type: 'link', title: 'A clear page', body: 'Read the second section.', url: 'https://example.org/x', sourceName: 'example.org', license: '', checkedOn: '2026-12-20' };

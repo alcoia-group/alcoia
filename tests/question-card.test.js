@@ -1029,6 +1029,13 @@ describe('showExplanation() (Learning Intelligence step 24)', () => {
     expect(ui.root.querySelector('.sra-explain-text').textContent).toContain('A plain explanation of the idea.');
   });
 
+  it('says which idea it starts from, as text and never as markup', () => {
+    const ui = fakeUIWithKind();
+    const card = createQuestionCard({ ui, esc, responseSignals: createResponseSignals() });
+    card.showExplanation('explain', 'A plain explanation.', { startsFrom: { key: 'card.startsFirst', idea: '<b>Price</b>' } });
+    expect(ui.root.querySelector('.sra-q-about').textContent).toBe('Starts with <b>Price</b>, which this part builds on.');
+  });
+
   it('explain and repair cards show no badge and only a neutral accessible name', () => {
     for (const kind of ['explain', 'repair']) {
       const ui = fakeUIWithKind();

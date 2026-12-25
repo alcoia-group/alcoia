@@ -118,9 +118,9 @@ describe('content.js — reads both keys live and threads them into host.js', ()
 });
 
 describe('host.js — the gate and the setter this whole feature is built on', () => {
-  it('onIntervention, checkRetentionCandidate, checkProbe, checkTransferCandidate, checkPrediction and restorePinnedCards all check showInterventions, and so does the last check before a card goes up', () => {
+  it('onIntervention, checkRetentionCandidate, checkProbe, checkTransferCandidate, checkPrediction, restorePinnedCards and margin marks all check showInterventions, and so does the last check before a card goes up', () => {
     const occurrences = hostJs.match(/s\(\)\.showInterventions === false/g) || [];
-    expect(occurrences.length).toBe(7);
+    expect(occurrences.length).toBe(8);
   });
 
   it('exposes setShowSelfReportButton, toggling ensureSelfReportTrigger/removeSelfReportTrigger', () => {
