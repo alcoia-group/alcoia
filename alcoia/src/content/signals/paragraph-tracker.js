@@ -246,6 +246,8 @@ export function createParagraphTracker(opts = {}) {
     update,
     signal, shiftTime,
     rescan: scan,
+    // Every tracked block in reading order.
+    list: () => paragraphs.slice(),
     reset,
     getActive: () => (active ? { ...active } : null),
     getIndex: (el) => (el && indexOf.has(el) ? indexOf.get(el) : null),

@@ -72,9 +72,9 @@ describe('struggle evidence rule', () => {
     expect(h.r.hasHeld()).toBe(true);
   });
 
-  it('lets everything else through untouched: self-report, backtrack, a lone confirmed re-read', () => {
+  it('lets everything else through untouched: self-report, a lone confirmed re-read', () => {
     const h = rule();
-    const batch = [{ type: 'self_report', subtype: 'confused' }, { type: 'backtrack', backtrackPx: 300 }, reread('return')];
+    const batch = [{ type: 'self_report', subtype: 'confused' }, reread('return')];
     expect(h.r.filter(batch)).toEqual(batch);
   });
 

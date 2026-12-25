@@ -5,63 +5,58 @@
  * reading receipt, the calibration overlay.
  *
  * Loaded by content.js alongside fonts.css, which defines --alc-serif
- * (Source Serif 4) and --alc-ui (Plus Jakarta Sans). If fonts.css is blocked
- * by a page CSP the fallbacks in those stacks still resolve, so nothing here
- * depends on the download landing.
+ * (Literata) and --alc-ui (Atkinson Hyperlegible Next). If fonts.css is
+ * blocked by a page CSP the fallbacks in those stacks still resolve.
  *
- * Typography rule for this file: prose the reader is meant to *read* is set
- * in the serif; captions, key caps, buttons and status micro-labels are the
- * UI sans. Italics mark quotation and evidence, never decoration — the
- * previous revision set nearly every label in italic serif at 9–11px, which
- * is where the old UI stopped being readable.
+ * Shared identity (rules: alcoiaWeb/docs/design-identity.md). A card is a note
+ * laid beside the passage: white paper, a petal strip along the top to hold it
+ * by, leaf ink. Everything Alcoia says is set in Atkinson; Literata is kept
+ * for words quoted from the reading, so the reader can tell the two apart.
  *
- * Direction: warm paper, matte. Off-white ground, charcoal ink — never pure
- * black on never pure white — dusty lilac as the one brand colour, and muted
- * sage reserved for moments where the system itself did something.
- *
- * Two rules that are easy to break and expensive to break:
- *
- *   1. Sage means "generated" or "acted on here". It is not a second accent.
- *      Its meaning comes from its scarcity; spend it on the evidence rule, the
- *      paragraph highlight and a correct answer, and nowhere else.
- *   2. No glows, no gradients, no shadows on buttons. Elevation is a hairline.
- *      A card floating over somebody else's page is the one place that needs
- *      real separation, so it gets a warm, tight, nearly invisible shadow —
- *      not because it should look raised, but because without it the card can
- *      become unreadable against arbitrary page content.
+ *   1. Pollen means "this got hard" and berry means "sure, and wrong". Neither
+ *      is used to decorate a card. A right answer is green and a wrong one is
+ *      red (owner decision), each with a mark as well, so colour is never the
+ *      only sign.
+ *   2. No gradients, no glows, no shadows on buttons. The card itself has one
+ *      soft shadow, because it floats over somebody else's page.
  *
  * Palette note: these variables are declared on :root of the *host page*, so
  * they are namespaced --alc-*. Never introduce a bare --bg here.
  * ────────────────────────────────────────────────────────────────────────── */
 
 :root {
-  --alc-paper:     #F9F7F2;
-  --alc-surface:   rgba(252,251,248,0.98);
-  --alc-sunk:      #F2EFE8;
-  --alc-border:    rgba(51,51,51,0.12);
-  --alc-border-2:  rgba(126,96,174,0.34);
-  --alc-text:      #333333;
-  --alc-muted:     #6B6862;
-  --alc-faint:     #9A968E;
+  --alc-paper:     #FFFFFF;
+  --alc-surface:   #FFFFFF;
+  --alc-sunk:      #F7F4FC;
+  --alc-border:    rgba(20,52,42,0.20);
+  --alc-border-2:  rgba(126,96,174,0.45);
+  --alc-text:      #14342A;
+  --alc-muted:     #4B635A;
+  --alc-faint:     #6A7F77;
   /* Lilac: the brand. The first value shipped (#B8A9C9) was so desaturated it
      read as light grey against warm paper, and it could not carry white type.
      Deepened until a white label on it clears AA (5.0:1) and it reads as a
      colour rather than an absence of one. --accent-2 is for type on paper. */
   --alc-accent:    #7E60AE;
-  --alc-accent-2:  #5F4589;
-  --alc-accent-sf: #EFE9F6;
-  /* Sage: the system speaking. See rule 1 above. */
-  --alc-sage:      #A3B1A3;
-  --alc-sage-2:    #6F8070;
-  --alc-sage-sf:   #EAEFEA;
-  --alc-warn:      #9A6B2F;
-  --alc-wrong:     #B4795F;
-  /* Tightened from 14px/10px (item 15a-2) — the card's most-designed surface
-     reads as considered at a tighter radius; a softer one drifted toward
-     the generic rounded-card look this pass moves away from. 8px is the
-     ceiling on the card itself; --alc-radius-sm follows proportionally. */
-  --alc-radius:    8px;
-  --alc-radius-sm: 6px;
+  --alc-accent-2:  #553B82;
+  --alc-accent-sf: #EDE6F8;
+  /* The strip a card is held by, and the ground of a button that acts. */
+  --alc-strip:     #DCCFF0;
+  --alc-action:    #14342A;
+  --alc-action-ink:#FFFFFF;
+  /* Leaf tints: a right answer and the words carried over from the passage. */
+  --alc-sage:      #7FA695;
+  --alc-sage-2:    #1F5A47;
+  --alc-sage-sf:   #E1EEE8;
+  /* Answers. */
+  --alc-right:     #1E7B46;
+  --alc-right-sf:  #DDF2E4;
+  --alc-miss:      #C4303A;
+  --alc-miss-sf:   #FBE3E3;
+  --alc-warn:      #4B635A;
+  --alc-wrong:     #A81E52;
+  --alc-radius:    10px;
+  --alc-radius-sm: 4px;
   /* Three layers, not one flat rgba(0,0,0,.1): a hairline that keeps the
      card legible against arbitrary page backgrounds (unchanged reason —
      see this file's header), a close, slightly firmer contact shadow so
@@ -77,11 +72,11 @@
 
 /* ── Paragraph highlight — the passage a card is talking about ───────────── */
 .sra-para-highlight {
-  outline: 2px solid rgba(111,128,112,0.45) !important;
-  outline-offset: 5px !important;
-  border-radius: 4px !important;
-  background: rgba(163,177,163,0.13) !important;
-  transition: outline 0.35s ease, background 0.35s ease !important;
+  outline: 2px solid rgba(126,96,174,0.55) !important;
+  outline-offset: 6px !important;
+  border-radius: 2px !important;
+  background: rgba(220,207,240,0.28) !important;
+  transition: outline-color 0.25s ease, background 0.25s ease !important;
 }
 
 @keyframes sra-nudge-pulse {
@@ -100,13 +95,13 @@
   min-width: 280px;
   background: var(--alc-surface);
   color: var(--alc-text);
-  font-family: var(--alc-serif);
-  font-size: 14px;
+  font-family: var(--alc-ui);
+  font-size: 15px;
   font-weight: 400;
-  line-height: 1.7;
+  line-height: 1.55;
   letter-spacing: 0;
   border-radius: var(--alc-radius);
-  padding: 15px 17px 14px;
+  padding: 44px 18px 16px;
   box-shadow: var(--alc-shadow);
   z-index: 2147483647;
   opacity: 0;
@@ -115,33 +110,31 @@
 }
 .sra-popup.show { opacity: 1; transform: none; }
 
-/* The card's edge. The card is a warm off-white and the page it sits on is often white, so the old hairline (12% grey)
-   all but vanished. The edge is now the same lilac the small self-report button uses, with a faint halo, so a card is
-   easy to find on a white page, a grey one and a dark one. */
+/* The card's edge: lilac, so a white card is easy to find on a white page, a grey one and a dark one. */
 .sra-popup {
   box-shadow:
-    0 0 0 1px var(--alc-border-2),
-    0 0 0 4px rgba(126,96,174,0.10),
-    0 2px 5px rgba(51,51,51,0.07),
-    0 16px 36px -16px rgba(51,51,51,0.24);
+    0 0 0 1.5px var(--alc-accent),
+    0 14px 34px -14px rgba(20,52,42,0.34);
 }
-/* A pinned card stays until it is closed: a stronger edge says so. */
+/* A pinned card stays until it is closed: a heavier edge says so. */
 .sra-popup[data-pinned="true"] {
   box-shadow:
-    0 0 0 2px var(--alc-accent),
-    0 0 0 5px rgba(126,96,174,0.14),
-    0 2px 5px rgba(51,51,51,0.07),
-    0 16px 36px -16px rgba(51,51,51,0.24);
+    0 0 0 3px var(--alc-accent),
+    0 14px 34px -14px rgba(20,52,42,0.34);
 }
 
 /* The strip along the top of every card: drag it to move the card. Hidden on a phone, where the card is a sheet. */
+.sra-popup::before {
+  content: ''; position: absolute; inset: 0 0 auto 0; height: 32px;
+  background: var(--alc-strip); border-radius: var(--alc-radius) var(--alc-radius) 0 0;
+}
 .sra-drag-handle {
-  position: absolute; top: 0; left: 0; right: 76px; height: 22px;
-  display: flex; align-items: center; justify-content: center;
+  position: absolute; top: 0; left: 0; right: 68px; height: 32px;
+  display: flex; align-items: center; justify-content: flex-start; padding-left: 18px;
   cursor: grab; touch-action: none; z-index: 1;
 }
-.sra-drag-handle .sra-grip { width: 30px; height: 4px; border-radius: 2px; background: var(--alc-border-2); opacity: 0.8; transition: opacity 0.15s; }
-.sra-drag-handle:hover .sra-grip { opacity: 1; background: var(--alc-accent); }
+.sra-drag-handle .sra-grip { width: 26px; height: 6px; border-top: 2px solid var(--alc-accent-2); border-bottom: 2px solid var(--alc-accent-2); opacity: 0.45; transition: opacity 0.15s; }
+.sra-drag-handle:hover .sra-grip { opacity: 1; }
 .sra-popup.sra-dragging { transition: none; user-select: none; -webkit-user-select: none; }
 .sra-popup.sra-dragging .sra-drag-handle { cursor: grabbing; }
 .sra-popup.sra-sheet .sra-drag-handle { display: none; }
@@ -154,26 +147,19 @@
 .sra-state-badge {
   display: block;
   font-family: var(--alc-ui);
-  font-size: 10.5px;
-  font-weight: 600;
-  font-style: normal;
-  letter-spacing: 0.04em;
-  color: var(--alc-sage-2);
-  margin: 0 0 9px;
-  padding: 0 0 8px;
-  border-bottom: 1px solid var(--alc-border);
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--alc-text);
+  margin: 0 0 10px;
 }
-.sra-state-struggling .sra-state-badge { color: var(--alc-warn); }
-.sra-state-drifting   .sra-state-badge { color: #7E6E5A; }
-.sra-state-away       .sra-state-badge { color: #6B6862; }
-.sra-state-skimming   .sra-state-badge { color: #5B7A99; }
 
 /* ── Body ────────────────────────────────────────────────────────────────── */
 .sra-popup-body {
   /* Tall enough that a four-option question fits without scrolling. At 230px
      the fourth option sat below the fold and the card looked like it had
      three answers. */
-  max-height: min(52vh, 420px);
+  max-height: min(66vh, 580px);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -181,7 +167,7 @@
 }
 .sra-popup-body::-webkit-scrollbar { width: 5px; }
 .sra-popup-body::-webkit-scrollbar-thumb {
-  background: rgba(126,96,174,0.28);
+  background: rgba(126,96,174,0.4);
   border-radius: 3px;
 }
 .sra-popup-body p,
@@ -197,15 +183,15 @@
 }
 
 /* ── Buttons ─────────────────────────────────────────────────────────────── */
-.sra-actions { display: flex; gap: 7px; }
+.sra-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sra-btn {
-  flex: 1;
-  padding: 8px 13px;
+  flex: 1 1 auto;
+  padding: 9px 13px;
   border-radius: var(--alc-radius-sm);
   border: 1px solid transparent;
   font-family: var(--alc-ui);
-  font-size: 12px;
-  font-weight: 550;
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, opacity 0.15s;
@@ -213,14 +199,11 @@
 .sra-btn:hover:not(:disabled) { opacity: 0.92; }
 .sra-btn:focus-visible { outline: 2px solid var(--alc-accent); outline-offset: 2px; }
 .sra-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-/* White on lilac clears AA at the deepened value (5.0:1). At the original
-   pale #B8A9C9 it did not, which is part of why that value had to go. */
-.sra-btn-primary { background: var(--alc-accent); color: #FFFFFF; }
-.sra-btn-primary:hover:not(:disabled) { background: #6E4F9C; }
+.sra-btn-primary { background: var(--alc-action); color: var(--alc-action-ink); }
 .sra-btn-secondary {
   background: transparent;
-  color: var(--alc-accent-2);
-  border-color: var(--alc-border-2);
+  color: var(--alc-text);
+  border: 1.5px solid var(--alc-text);
 }
 .sra-btn-secondary:hover:not(:disabled) { background: var(--alc-accent-sf); }
 
@@ -235,11 +218,11 @@
 .sra-self-report-inline {
   margin-top: 4px;
   padding-top: 10px;
-  border-top: 1px dashed var(--alc-border);
+  border-top: 1px solid var(--alc-border);
 }
 .sra-self-report-prompt {
   font-family: var(--alc-ui);
-  font-size: 11px;
+  font-size: 13px;
   color: var(--alc-muted);
   margin: 0 0 6px;
   padding: 0;
@@ -252,14 +235,14 @@
 .sra-self-report-options[hidden] { display: none; }
 .sra-self-report-options { display: flex; flex-wrap: wrap; gap: 6px; }
 .sra-self-report-btn {
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--alc-border-2);
+  padding: 6px 11px;
+  border-radius: var(--alc-radius-sm);
+  border: 1.5px solid var(--alc-border-2);
   background: transparent;
-  color: var(--alc-accent-2);
+  color: var(--alc-text);
   font-family: var(--alc-ui);
-  font-size: 11px;
-  font-weight: 550;
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
   transition: background 0.15s, opacity 0.15s;
 }
@@ -278,32 +261,65 @@
   right: 16px;
   bottom: 16px;
   z-index: 2147483645; /* one below .sra-popup, so an open card is never hidden behind it */
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  border: 1px solid var(--alc-border-2);
+  border: 1.5px solid var(--alc-accent);
   background: var(--alc-surface);
   color: var(--alc-accent-2);
   font-family: var(--alc-ui);
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
-  box-shadow: var(--alc-shadow);
-  opacity: 0.55;
+  box-shadow: none;
+  opacity: 0.85;
   transition: opacity 0.15s;
 }
 #sra-self-report-trigger:hover { opacity: 1; }
 #sra-self-report-trigger:focus-visible { outline: 2px solid var(--alc-accent); outline-offset: 2px; opacity: 1; }
 
+/* ── Margin marks ── a "?" beside a paragraph that may have been hard (margin-marks.js). Pollen, because that is what
+   pollen means here. Small to look at; the padding around it makes it easy to hit. */
+.sra-mark {
+  position: fixed;
+  width: 24px; height: 24px;
+  padding: 0;
+  border: 1px solid #C99512;
+  border-radius: 50%;
+  background: #F8E3A3;
+  color: #14342A;
+  font: 700 14px/22px var(--alc-ui);
+  text-align: center;
+  cursor: pointer;
+}
+.sra-mark::after { content: ''; position: absolute; inset: -10px; border-radius: 50%; }
+.sra-mark[hidden], .sra-mark-note[hidden] { display: none; }
+.sra-mark:hover { background: #F2C94C; }
+.sra-mark:focus-visible { outline: 2px solid #14342A; outline-offset: 2px; }
+.sra-mark[aria-busy="true"] { cursor: progress; background: var(--alc-surface); }
+.sra-mark-note {
+  position: fixed;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--alc-border-2);
+  border-radius: var(--alc-radius);
+  background: var(--alc-surface);
+  color: var(--alc-text);
+  box-shadow: var(--alc-shadow);
+  font: 400 14px/1.45 var(--alc-ui);
+  text-align: start;
+  cursor: pointer;
+}
+
 /* ── Close / pin ─────────────────────────────────────────────────────────── */
-.sra-controls { position: absolute; top: 8px; right: 8px; display: flex; gap: 1px; }
+.sra-controls { position: absolute; top: 3px; right: 6px; display: flex; gap: 2px; z-index: 2; }
 .sra-ctrl-btn {
-  width: 25px; height: 25px;
-  border-radius: 7px;
+  width: 28px; height: 26px;
+  border-radius: var(--alc-radius-sm);
   border: none;
   background: transparent;
-  color: var(--alc-faint);
+  color: var(--alc-accent-2);
   font-family: var(--alc-ui);
   font-size: 12px;
   line-height: 1;
@@ -311,8 +327,8 @@
   display: flex; align-items: center; justify-content: center;
   transition: background 0.15s, color 0.15s;
 }
-.sra-ctrl-btn:hover  { background: var(--alc-accent-sf); color: var(--alc-accent); }
-.sra-ctrl-btn.active { color: var(--alc-accent); background: var(--alc-accent-sf); }
+.sra-ctrl-btn:hover, .sra-ctrl-btn.active { background: var(--alc-surface); color: var(--alc-text); }
+.sra-ctrl-btn:focus-visible { outline: 2px solid var(--alc-accent-2); outline-offset: -1px; }
 
 .sra-error { color: var(--alc-wrong); font-size: 13px; }
 
@@ -330,37 +346,30 @@
    card and the receipt both rendered unstyled. They are here now. */
 .sra-q-evidence {
   font-family: var(--alc-serif);
-  font-size: 12.5px;
-  font-style: italic;
-  line-height: 1.6;
+  font-size: 14.5px;
+  line-height: 1.55;
   color: var(--alc-muted);
   margin: 0 0 9px;
 }
 .sra-q-text {
-  /* Explicit, not just inherited from .sra-popup — this is the one line in
-     the card that most needs to read as "quoting the reading", so it
-     shouldn't depend on the card's own default holding. */
-  font-family: var(--alc-serif);
-  font-size: 15px;
+  font-family: var(--alc-ui);
+  font-size: 16.5px;
   font-weight: 700;
-  line-height: 1.55;
-  margin: 0 0 12px;
+  line-height: 1.4;
+  text-wrap: pretty;
+  margin: 0 0 14px;
 }
-.sra-q-options { display: flex; flex-direction: column; gap: 6px; }
-/* Item 15a-2: answer/button text is Inter (var(--alc-ui)), not the reading
-   serif — these are controls the reader operates, not prose they read; the
-   question above stays Literata because it quotes the passage, but a
-   clickable option is UI, and now reads as one at a glance. */
+.sra-q-options { display: flex; flex-direction: column; gap: 8px; }
 .sra-q-option {
   text-align: left;
   font-family: var(--alc-ui);
-  font-weight: 550;
-  font-size: 13.5px;
-  line-height: 1.5;
-  padding: 9px 12px;
+  font-weight: 500;
+  font-size: 15px;
+  line-height: 1.4;
+  padding: 10px 12px;
   border-radius: var(--alc-radius-sm);
-  border: 1px solid var(--alc-border);
-  background: rgba(255,255,255,0.55);
+  border: 1.5px solid var(--alc-border);
+  background: var(--alc-surface);
   color: inherit;
   cursor: pointer;
   transition: background 0.13s, border-color 0.13s;
@@ -372,15 +381,19 @@
 .sra-q-option:focus-visible { outline: 2px solid var(--alc-accent); outline-offset: 1px; }
 .sra-q-option:disabled { cursor: default; opacity: 0.7; }
 .sra-q-option.sra-q-correct {
-  background: var(--alc-sage-sf);
-  border-color: rgba(111,128,112,0.55);
+  background: var(--alc-right-sf);
+  border-color: var(--alc-right);
+  font-weight: 700;
   opacity: 1;
 }
 .sra-q-option.sra-q-wrong {
-  background: rgba(180,121,95,0.10);
-  border-color: rgba(180,121,95,0.45);
+  background: var(--alc-miss-sf);
+  border-color: var(--alc-miss);
+  font-weight: 700;
   opacity: 1;
 }
+.sra-q-option.sra-q-correct::after { content: ' \2713'; color: var(--alc-right); }
+.sra-q-option.sra-q-wrong::after { content: ' \2715'; color: var(--alc-miss); }
 /* A tentative pick, before the confidence step commits it — distinct from
    sra-q-correct/sra-q-wrong, which only exist after grading. */
 .sra-q-option.sra-q-selected {
@@ -392,8 +405,8 @@
    must read as no more effortful than skipping it. */
 .sra-q-confidence { margin-top: 12px; }
 .sra-q-confidence-label {
-  font-family: var(--alc-serif);
-  font-size: 13px;
+  font-family: var(--alc-ui);
+  font-size: 14px;
   color: var(--alc-muted);
   margin: 0 0 7px;
 }
@@ -411,12 +424,12 @@
    not sure < pretty sure) is the hierarchy, not three equal buttons. */
 .sra-q-conf-btn {
   font-family: var(--alc-ui);
-  font-size: 12.5px;
-  font-weight: 550;
-  padding: 6px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 7px 12px;
   border-radius: var(--alc-radius-sm);
   border: 1px solid var(--alc-border);
-  background: rgba(255,255,255,0.55);
+  background: var(--alc-surface);
   color: inherit;
   cursor: pointer;
   transition: background 0.13s, border-color 0.13s, color 0.13s;
@@ -445,13 +458,13 @@
    control dropped into the card. */
 .sra-q-freetext { display: flex; flex-direction: column; gap: 5px; }
 .sra-q-answer-input {
-  font-family: var(--alc-serif);
-  font-size: 13.5px;
+  font-family: var(--alc-ui);
+  font-size: 15px;
   line-height: 1.55;
   padding: 9px 12px;
   border-radius: var(--alc-radius-sm);
   border: 1px solid var(--alc-border);
-  background: rgba(255,255,255,0.55);
+  background: var(--alc-surface);
   color: inherit;
   resize: vertical;
   min-height: 64px;
@@ -472,7 +485,7 @@
 .sra-q-snooze-toggle {
   flex: none;
   font-family: var(--alc-ui);
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--alc-muted);
   background: none;
   border: none;
@@ -485,43 +498,42 @@
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
   margin-top: 10px;
 }
-.sra-q-snooze-label { font-family: var(--alc-serif); font-size: 12px; color: var(--alc-muted); }
+.sra-q-snooze-label { font-size: 13px; color: var(--alc-muted); }
 .sra-q-snooze-options button {
   font-family: var(--alc-ui);
   font-size: 12px;
   padding: 5px 10px;
   border-radius: var(--alc-radius-sm);
   border: 1px solid var(--alc-border);
-  background: rgba(255,255,255,0.55);
+  background: var(--alc-surface);
   color: inherit;
   cursor: pointer;
 }
 .sra-q-snooze-options button:hover { background: var(--alc-accent-sf); border-color: var(--alc-border-2); }
 
-.sra-q-result { margin-top: 12px; font-size: 13.5px; line-height: 1.65; }
+.sra-q-result { margin-top: 12px; font-size: 15px; line-height: 1.55; }
 /* A correct answer is a moment the system itself produced — sage, the same
    as the evidence badge and the quoted span, and nothing else in this card
    uses it for anything but confirmation. It is bare on purpose: no
    explanation ships alongside it, so there is nothing here to style beyond
    the checkmark and the one line of text. */
-.sra-q-result-correct { color: var(--alc-sage-2); }
+.sra-q-result-correct, .sra-q-result-correct strong { color: var(--alc-right); }
+.sra-popup-body .sra-q-result-wrong > strong { color: var(--alc-miss); }
 /* Item 43: an inconclusive model grade (scenario can only ever land here or
    on sra-q-result-correct, never sra-q-result-wrong — see question-card.js)
-   and adversarial's fixed acknowledgement both read as neutral asides, not
-   as a correction — same muted tone as sra-q-span. sra-q-result-wrong itself
-   carries no distinct color either (plain text, same as this) — this system
-   never uses alarming styling for a wrong or inconclusive answer, at any
-   level. */
+   and adversarial's fixed acknowledgement both read as neutral asides, not The verdict
+   line of a wrong answer is red; the sentence and the explanation under it are not. */
 .sra-q-result-unknown, .sra-q-result-responded, .sra-q-result-dontknow { color: var(--alc-muted); }
 .sra-q-check { margin-right: 5px; font-weight: 700; }
 .sra-q-span {
   margin-top: 9px;
-  padding-left: 11px;
-  border-left: 2px solid var(--alc-sage);
-  color: var(--alc-muted);
-  font-style: italic;
+  padding: 9px 12px;
+  background: var(--alc-sunk);
+  border-radius: var(--alc-radius-sm);
+  color: var(--alc-text);
+  font-family: var(--alc-serif);
 }
-.sra-q-explain { margin-top: 10px; font-size: 13.5px; line-height: 1.7; }
+.sra-q-explain { margin-top: 10px; font-size: 15px; line-height: 1.6; }
 
 /* Item 19: the 2-4 load-bearing terms keyword-highlight.js picks out of a
    post-failure explanation. Sage, not the brand lilac — this is the system
@@ -541,9 +553,9 @@
   position: fixed;
   z-index: 2147483646; /* one below .sra-popup, so an opened explanation card is never hidden behind it */
   background: var(--alc-surface);
-  border: 1px solid var(--alc-border-2);
-  border-radius: 8px;
-  box-shadow: var(--alc-shadow);
+  border: 1.5px solid var(--alc-accent);
+  border-radius: 6px;
+  box-shadow: 0 8px 20px -10px rgba(20,52,42,0.4);
   padding: 4px;
   opacity: 0;
   transform: translateY(3px);
@@ -552,7 +564,7 @@
 .sra-select-tooltip.show { opacity: 1; transform: none; }
 .sra-select-tooltip-btn {
   font-family: var(--alc-ui);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   padding: 6px 11px;
   border: none;
@@ -568,9 +580,9 @@
 .sra-term {
   background: var(--alc-sage-sf);
   color: var(--alc-sage-2);
-  border-radius: 3px;
+  border-radius: 2px;
   padding: 0 2px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* ── Word-lookup bubble (Ctrl+hover) ─────────────────────────────────────── */
@@ -717,23 +729,26 @@
 .sra-popup.sra-sheet {
   max-width: none;
   min-width: 0;
-  border-radius: 16px;
-  padding: 16px 16px 14px;
+  border-radius: 12px;
+  padding: 50px 16px 16px;
   max-height: 62vh;
   overflow-y: auto;
   box-shadow: 0 -2px 12px rgba(60,48,32,0.10), 0 16px 40px rgba(60,48,32,0.28);
 }
+.sra-popup.sra-sheet::before { height: 40px; }
 .sra-popup.sra-sheet .sra-popup-body { max-height: 40vh; }
 
 @media (pointer: coarse) {
   .sra-btn,
   .sra-q-option,
   .sra-r-actions .sra-btn { min-height: 44px; }
-  .sra-ctrl-btn { width: 40px; height: 40px; font-size: 15px; }
-  .sra-controls { top: 6px; right: 6px; }
+  .sra-ctrl-btn { width: 44px; height: 40px; font-size: 16px; }
+  .sra-controls { top: 0; right: 4px; }
+  .sra-popup:not(.sra-sheet) { padding-top: 52px; }
+  .sra-popup:not(.sra-sheet)::before, .sra-popup:not(.sra-sheet) .sra-drag-handle { height: 40px; }
   /* Hover styling latches on touch — it sticks after a tap and reads as a
      selected state that was never selected. */
-  .sra-q-option:hover:not(:disabled) { background: rgba(255,255,255,0.55); border-color: var(--alc-border); }
+  .sra-q-option:hover:not(:disabled) { background: var(--alc-surface); border-color: var(--alc-border); }
   .sra-btn:hover:not(:disabled) { opacity: 1; }
 }
 
@@ -838,7 +853,6 @@
  * data-sra-dark in sync on every host element, including ones created
  * after the reader toggles the setting mid-session. Values are copied
  * verbatim from applyDarkMode()'s own block — this is not a redesign. */
-:host([data-sra-dark]) .sra-btn-primary { color: #10221B !important; }
 :host([data-sra-dark]) .sra-q-option    { background: rgba(255,255,255,0.045) !important; }
 :host([data-sra-dark]) .sra-word-bubble { background: rgba(14,17,15,0.96) !important; }
 :host([data-sra-dark]) #sra-reading-map { background: rgba(18,22,20,0.97) !important; border-color: rgba(126,96,174,0.12) !important; }
@@ -856,28 +870,44 @@
 .sra-q-why { margin: 10px 0 0; }
 .sra-q-why-toggle {
   background: none; border: 0; padding: 0; cursor: pointer;
-  font: inherit; font-size: 12px; color: var(--alc-muted); text-decoration: underline;
+  font: inherit; font-size: 13px; color: var(--alc-muted); text-decoration: underline; text-underline-offset: 2px;
 }
 .sra-q-why-toggle:hover, .sra-q-why-toggle:focus-visible { color: var(--alc-accent); }
-.sra-q-why-text { font-size: 12.5px; line-height: 1.5; color: var(--alc-muted); margin: 6px 0 0; }
+.sra-q-why-text { font-size: 13.5px; line-height: 1.5; color: var(--alc-muted); margin: 6px 0 0; }
 .sra-q-why-text[hidden] { display: none; }
 
 /* The card says it is about the sentence marked on the page (key-terms.js centralSentence). */
-.sra-q-about { font-size: 12px; opacity: .75; margin-bottom: 4px; }
-.sra-q-everyday { margin-top: 10px; padding: 8px 10px; border: 1px solid rgba(0,0,0,.12); border-radius: 6px; }
+.sra-q-about { font-size: 13px; color: var(--alc-muted); margin-bottom: 4px; }
+.sra-q-everyday { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--alc-border); border-radius: var(--alc-radius-sm); }
 
 /* BETA-FEEDBACK (start): the beta question card. Remove this block when the beta ends. */
-.sra-beta-tag { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: #6b5a8e; margin-bottom: 6px; }
+.sra-beta-tag { font-size: 13px; color: var(--alc-accent-2); margin-bottom: 6px; }
 .sra-beta-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-.sra-beta-choice { text-align: left; font: inherit; font-size: 13px; padding: 7px 10px; border: 1px solid #d8d3cb; border-radius: 6px; background: #fff; color: #2d2a26; cursor: pointer; }
-.sra-beta-choice:hover { background: #f4f1ec; }
-.sra-beta-choice[aria-pressed="true"] { border-color: #6b5a8e; background: #f1edf7; }
-.sra-beta-choice span { color: #5b564f; }
-.sra-beta-choice em { font-style: normal; color: #8a847b; font-size: 12px; }
-.sra-beta-note-label { display: block; margin-top: 10px; font-size: 12px; color: #5b564f; }
-.sra-beta-note { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid #d8d3cb; border-radius: 6px; resize: vertical; }
-.sra-beta-off { display: block; margin: 8px 0 0; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: #8a847b; text-decoration: underline; cursor: pointer; }
+.sra-beta-choice { text-align: left; font: inherit; font-size: 13px; padding: 7px 10px; border: 1.5px solid var(--alc-border); border-radius: 6px; background: var(--alc-surface); color: var(--alc-text); cursor: pointer; }
+.sra-beta-choice:hover { background: var(--alc-accent-sf); }
+.sra-beta-choice[aria-pressed="true"] { border-color: var(--alc-accent); background: var(--alc-accent-sf); }
+.sra-beta-choice span { color: var(--alc-muted); }
+.sra-beta-choice em { font-style: normal; color: var(--alc-muted); font-size: 12px; }
+.sra-beta-note-label { display: block; margin-top: 10px; font-size: 12px; color: var(--alc-muted); }
+.sra-beta-note { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; font: inherit; font-size: 13px; padding: 6px 8px; border: 1.5px solid var(--alc-border); border-radius: 6px; resize: vertical; }
+.sra-beta-off { display: block; margin: 8px 0 0; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--alc-muted); text-decoration: underline; cursor: pointer; }
 /* BETA-FEEDBACK (end) */
 
 .sra-pin-btn .sra-pin-icon { display: block; margin: auto; }
 .sra-pin-btn.active .sra-pin-icon path { fill: currentColor; }
+
+/* "What made you pick that one?" (question-card.js askWhy): three taps before the right answer is shown. */
+.sra-q-say-label { margin: 8px 0 6px; color: var(--alc-text); }
+.sra-q-say-options { display: flex; flex-direction: column; gap: 6px; }
+.sra-q-say-btn {
+  text-align: start; font-family: var(--alc-ui); font-size: 15px; color: var(--alc-text); cursor: pointer; padding: 9px 12px;
+  background: var(--alc-surface); border: 1px solid var(--alc-border-2); border-radius: var(--alc-radius-sm);
+}
+.sra-q-say-btn:hover { background: var(--alc-accent-sf); border-color: var(--alc-accent); }
+.sra-q-say-show { background: none; border: 0; padding: 10px 0 2px; cursor: pointer; font-family: var(--alc-ui); font-size: 14px; color: var(--alc-muted); text-decoration: underline; text-underline-offset: 2px; }
+.sra-q-say-show:hover { color: var(--alc-text); }
+.sra-source-icon { width: 18px; height: 18px; margin-inline-end: 8px; vertical-align: -3px; border-radius: 3px; }
+
+/* An explanation written by a person (question-card.js showSource). Their words, so the reading face. */
+.sra-source-body { font-family: var(--alc-serif); font-size: 16px; line-height: 1.6; white-space: pre-line; margin: 6px 0 10px; }
+.sra-source-link { display: inline-block; font-weight: 700; color: var(--alc-accent); text-decoration: underline; text-underline-offset: 3px; margin-bottom: 8px; }

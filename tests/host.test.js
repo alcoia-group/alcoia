@@ -2825,93 +2825,6 @@ describe('active intervention awareness (step 9A)', () => {
   });
 });
 
-/* Item DC-1a — the same assignmentId+getSession gate as outcome reporting
- * just above, mirrored for exactly the reason its own header states: the
- * real server endpoint (confirmed against alcoiaServer's
- * src/http/routes/scroll-sessions.js directly) requires a real assignment
- * and an active class seat, so this stays inert for every ordinary
- * content.js page, unchanged. kinematics.js is loaded via the real
- * loadModule() shim, not mocked, same philosophy as the outcome tests. */
-describe('scroll-kinematics reporting to the server (item DC-1a)', () => {
-  const KINEMATICS_URL = 'https://api.test.invalid/api/sessions/kinematics';
-  const VALID_KINEMATICS = {
-    duration_ms: 45230, scroll_events: 128, velocity_p50: 0.42, velocity_p95: 1.8,
-    velocity_variance: 0.06, jitter_score: 0.11, micro_correction_count: 7,
-    micro_correction_rate: 0.0547, acceleration_events: 4, direction_changes: 12,
-    smooth_scroll_ratio: 0.83,
-  };
-
-  function assignmentDeps(overrides = {}) {
-    return baseDeps({
-      assignmentId: 'assign-42',
-      getSession: async () => ({ token: 'tok-1', email: 'reader@example.com', expiresAt: Date.now() + 999_999 }),
-      random: () => 0, // the first shared question, options in the order sent
-      ...overrides,
-    });
-  }
-
-  beforeEach(() => {
-    vi.stubGlobal('ALCOIA_CONFIG', {
-      SUMMARIZE_URL: 'https://api.test.invalid/api/summarize',
-      TOKEN_URL: 'https://api.test.invalid/api/token',
-      KINEMATICS_URL,
-    });
-  });
-
-  it('a completed signed-in session of sufficient length POSTs the correct payload shape', async () => {
-    let seenUrl = null, seenInit = null;
-    const fetchImpl = vi.fn((url, options) => {
-      seenUrl = url; seenInit = options;
-      return { ok: true, status: 200, data: { recorded: true } };
-    });
-    mockProxyFetch(fetchImpl);
-
-    const { submitKinematics } = await createHost(assignmentDeps());
-    submitKinematics(VALID_KINEMATICS);
-
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled());
-    expect(seenUrl).toBe(KINEMATICS_URL);
-    expect(seenInit.headers.Authorization).toBe('Bearer tok-1');
-    expect((({ event_id, ...r }) => r)(JSON.parse(seenInit.body))).toEqual({ assignmentId: 'assign-42', kinematics: VALID_KINEMATICS });
-  });
-
-  it('a non-signed-in user (getSession resolves null) sends nothing', async () => {
-    const fetchImpl = vi.fn();
-    vi.stubGlobal('fetch', fetchImpl);
-
-    const { submitKinematics } = await createHost(assignmentDeps({ getSession: async () => null }));
-    submitKinematics(VALID_KINEMATICS);
-
-    await new Promise((r) => setTimeout(r, 20));
-    expect(fetchImpl).not.toHaveBeenCalled();
-  });
-
-  it('ordinary reading (no assignmentId) never calls the kinematics endpoint at all', async () => {
-    const fetchImpl = vi.fn();
-    vi.stubGlobal('fetch', fetchImpl);
-    // No assignmentId/getSession — content.js's own real construction for
-    // ordinary web pages.
-    const { submitKinematics } = await createHost(baseDeps());
-
-    submitKinematics(VALID_KINEMATICS);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(fetchImpl).not.toHaveBeenCalled();
-  });
-
-  it('a failed POST is swallowed — no throw, nothing surfaced, and it does not block anything else on the host', async () => {
-    const fetchImpl = vi.fn(() => { throw new TypeError('Failed to fetch'); });
-    mockProxyFetch(fetchImpl);
-
-    const { submitKinematics, host } = await createHost(assignmentDeps());
-    expect(() => submitKinematics(VALID_KINEMATICS)).not.toThrow();
-
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled());
-    // The host is still fully usable afterwards — a failed kinematics call
-    // has no effect on anything else host.js does.
-    expect(typeof host.onIntervention).toBe('function');
-  });
-});
-
 /* Item DC-2 — the passive prerequisite-gap flag on the two chokepoints that
  * already call submitOutcome (onStruggle, onAnswered). NOTE, confirmed
  * while writing this: in the shipped codebase today, wasParagraphExplained
@@ -3148,85 +3061,6 @@ describe('the explanation_preceded_attempt flag (item DC-2)', () => {
   });
 });
 
-/* Item DC-2 follow-up — reportExplanationEvent(), fired from content.js's
- * own explanation-success path (see that file's own comment at the call
- * site) once an on-demand explanation is actually shown. Same gate as
- * submitOutcome/submitKinematics, confirmed against alcoiaServer's
- * src/http/routes/explanation-events.js directly. */
-describe('reportExplanationEvent (item DC-2 follow-up)', () => {
-  const EXPLANATION_EVENTS_URL = 'https://api.test.invalid/api/assignments/assign-42/explanation-events';
-
-  function assignmentDeps(overrides = {}) {
-    return baseDeps({
-      assignmentId: 'assign-42',
-      getSession: async () => ({ token: 'tok-1', email: 'reader@example.com', expiresAt: Date.now() + 999_999 }),
-      random: () => 0, // the first shared question, options in the order sent
-      ...overrides,
-    });
-  }
-
-  beforeEach(() => {
-    vi.stubGlobal('ALCOIA_CONFIG', {
-      SUMMARIZE_URL: 'https://api.test.invalid/api/summarize',
-      TOKEN_URL: 'https://api.test.invalid/api/token',
-      ASSIGNMENTS_URL: 'https://api.test.invalid/api/assignments',
-    });
-  });
-
-  it('a successful explanation in assignment context fires exactly one POST with the correct selectionType', async () => {
-    let seenUrl = null, seenInit = null;
-    const fetchImpl = vi.fn((url, options) => {
-      seenUrl = url; seenInit = options;
-      return { ok: true, status: 200, data: { logged: true } };
-    });
-    mockProxyFetch(fetchImpl);
-
-    const { reportExplanationEvent } = await createHost(assignmentDeps());
-    reportExplanationEvent('equation');
-
-    // Session-start GETs (due list, teaching focus) share this fetch; only the POST is under test.
-    const posts = () => fetchImpl.mock.calls.filter((c) => c[1]?.method === 'POST');
-    await vi.waitFor(() => expect(posts()).toHaveLength(1));
-    seenUrl = posts()[0][0]; seenInit = posts()[0][1];
-    expect(seenUrl).toBe(EXPLANATION_EVENTS_URL);
-    expect((({ event_id, ...r }) => r)(JSON.parse(seenInit.body))).toEqual({ selectionType: 'equation' });
-    expect(seenInit.headers.Authorization).toBe('Bearer tok-1');
-  });
-
-  it('a real, non-negative paragraphIndex rides along when one is given', async () => {
-    let seenBody = null;
-    const fetchImpl = vi.fn((url, options) => { seenBody = (({ event_id, ...r }) => r)(JSON.parse(options.body)); return { ok: true, status: 200, data: { logged: true } }; });
-    mockProxyFetch(fetchImpl);
-
-    const { reportExplanationEvent } = await createHost(assignmentDeps());
-    reportExplanationEvent('figure', 6);
-
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled());
-    expect(seenBody).toEqual({ selectionType: 'figure', paragraphIndex: 6 });
-  });
-
-  it('outside assignment context (no assignmentId/getSession — content.js\'s own ordinary-page construction), fires nothing', async () => {
-    const fetchImpl = vi.fn();
-    vi.stubGlobal('fetch', fetchImpl);
-
-    const { reportExplanationEvent } = await createHost(baseDeps());
-    reportExplanationEvent('equation');
-
-    await new Promise((r) => setTimeout(r, 20));
-    expect(fetchImpl).not.toHaveBeenCalled();
-  });
-
-  it('a failed POST is swallowed — no throw, nothing surfaced, and it does not block anything else on the host', async () => {
-    const fetchImpl = vi.fn(() => { throw new TypeError('Failed to fetch'); });
-    mockProxyFetch(fetchImpl);
-
-    const { reportExplanationEvent, host } = await createHost(assignmentDeps());
-    expect(() => reportExplanationEvent('term')).not.toThrow();
-
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled());
-    expect(typeof host.onIntervention).toBe('function');
-  });
-});
 
 /* Item 13a — the self-report mechanism's three affordances, from host.js's
  * own side of the wiring. Each is verified independently, per this task's
@@ -4059,6 +3893,74 @@ describe('scheduled quick checks (probes)', () => {
     expect(JSON.parse(calls.find((c) => c.url.endsWith('/interventions')).options.body).type).toBe('probe');
   });
 
+  it('asks at the end of a section when that comes before 500 words, and one question is enough there', async () => {
+    const { calls } = setup();
+    const host = await build();
+    host.onParagraphRead(para(0), 5000, 0); await flush();
+    host.onParagraphRead(para(1), 5000, 1); await flush();
+    expect(queryAlcoia('.sra-q-text')).toBeNull(); // about 200 words, still inside the section
+    host.onParagraphRead(para(2), 5000, 2, { sectionEnd: true });
+    await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
+    await vi.waitFor(() => expect(calls.filter((c) => c.url.endsWith('/interventions'))).toHaveLength(1));
+  });
+
+  it('a mark: nothing is sent until the reader opens it, then the paragraph counts as hard and an explanation comes', async () => {
+    const summaries = [];
+    chrome.runtime.sendMessage = vi.fn((msg, cb) => globalThis.__sendMessageImpl(msg, cb));
+    globalThis.__sendMessageImpl = (msg, cb) => {
+      if (msg.url?.includes('/api/summarize')) { summaries.push(msg.body); cb({ ok: true, data: { summary: 'Here is another way to see it.' } }); } else cb({ ok: true, data: {} });
+    };
+    const calls = [];
+    mockProxyFetch(vi.fn((url, options) => { calls.push({ url, options }); return { ok: true, status: 200, data: { candidates: [], estimates: [], recorded: true } }; }));
+    const host = await build();
+    const p = document.createElement('p'); p.textContent = para(0);
+    p.getBoundingClientRect = () => ({ left: 200, right: 800, top: 100, bottom: 200, width: 600, height: 100 });
+    document.body.appendChild(p);
+    host.onUnsure(p, 0);
+    await vi.waitFor(() => expect(queryAlcoia('.sra-mark')).not.toBeNull());
+    host.onParagraphRead(para(0), 40000, 0); // not known to be hard, so not called easy either
+    await flush();
+    const outcomes = () => calls.filter((c) => c.url.endsWith('/outcomes')).map((c) => JSON.parse(c.options.body));
+    expect(outcomes()).toHaveLength(0);
+    queryAlcoia('.sra-mark').click();
+    await vi.waitFor(() => expect(queryAlcoia('.sra-popup-body')?.textContent).toMatch(/another way to see it/));
+    await vi.waitFor(() => expect(outcomes()).toHaveLength(1));
+    expect(outcomes()[0]).toMatchObject({ struggled: true, paragraph_index: 0 });
+    expect(summaries).toHaveLength(1);
+    await vi.waitFor(() => expect(queryAlcoia('.sra-mark')).toBeNull());
+    expect(calls.filter((c) => c.url.endsWith('/interventions')).map((c) => JSON.parse(c.options.body).policy_action)).toEqual(['explain']);
+  });
+
+  it('no marks while help cards are switched off', async () => {
+    setup();
+    const host = await build({ settings: () => ({ assistantEnabled: true, showInterventions: false, backendUrl: 'https://x/api/summarize' }) });
+    const p = document.createElement('p'); p.textContent = para(0); document.body.appendChild(p);
+    host.onUnsure(p, 0);
+    await flush();
+    expect(queryAlcoia('.sra-mark')).toBeNull();
+  });
+
+  it('waits one paragraph when the last one was just marked as maybe hard', async () => {
+    setup();
+    const host = await build();
+    host.onParagraphRead(para(0), 5000, 0); await flush();
+    host.onParagraphRead(para(1), 5000, 1); await flush();
+    const p = document.createElement('p'); p.textContent = para(2); document.body.appendChild(p);
+    host.onUnsure(p, 2);
+    host.onParagraphRead(para(2), 5000, 2, { sectionEnd: true }); await flush();
+    expect(queryAlcoia('.sra-q-text')).toBeNull();
+    host.onParagraphRead(para(3), 5000, 3);
+    await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
+  });
+
+  it('a very short section is not worth a question', async () => {
+    setup();
+    const host = await build();
+    host.onParagraphRead(para(0), 5000, 0, { sectionEnd: true });
+    await flush(); await flush();
+    expect(queryAlcoia('.sra-q-text')).toBeNull();
+  });
+
   // Paragraphs about clearly different things (the carousel skips a paragraph that repeats an idea already picked).
   const TOPICS = ['astronomy telescopes galaxies nebulae', 'photosynthesis chloroplasts chlorophyll leaves', 'tectonic plates mantle volcanoes', 'aquifers groundwater porous sandstone', 'predators herbivores grasslands populations', 'vertebrates backbones evolved fossils'];
   const distinctPara = (i) => `${(TOPICS[i % TOPICS.length] + '. ').repeat(26)}`;
@@ -4076,10 +3978,15 @@ describe('scheduled quick checks (probes)', () => {
     const calls = [];
     mockProxyFetch(vi.fn((url, options) => { calls.push({ url, options }); return { ok: true, status: 200, data: { candidates: [], estimates: [], recorded: true } }; }));
     const host = await build();
-    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(distinctPara(i), 5000, i); await flush(); }
+    // About 1,100 words with no card yet (one was held back while the reader was struggling): two questions, not one.
+    const long = (i) => `${distinctPara(i)} ${distinctPara(i)}`;
+    host.setCogState('struggling');
+    for (let i = 0; i < 4; i += 1) { host.onParagraphRead(long(i), 5000, i); await flush(); }
+    expect(queryAlcoia('.sra-q-text')).toBeNull();
+    host.setCogState('on_pace');
+    host.onParagraphRead(long(4), 5000, 4);
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
-    expect(bodies.length).toBeGreaterThanOrEqual(2);
-    expect(bodies.length).toBeLessThanOrEqual(3);
+    expect(bodies.length).toBe(2);
     expect(bodies.every((b) => b.bank_only === true)).toBe(true);
     expect(queryAlcoia('.sra-popup-body').textContent).toMatch(/1 of [0-9]/);
     queryAllAlcoia('.sra-q-option')[0].click();
@@ -4341,7 +4248,7 @@ describe('ways of explaining adapt to this learner', () => {
   const deps = () => baseDeps({ assignmentId: 'assign-s', random: () => 0, getSession: async () => ({ token: 'tok-1', email: 'r@example.com', expiresAt: Date.now() + 999_999 }) });
   const styles = (first) => ({ explain_more: [{ style: first, n: 20, trials: 9, rate: 0.8 }, { style: 'analogy', n: 20, trials: 9, rate: 0.3 }], repair: [{ style: 'contrast', n: 20, trials: 9, rate: 0.7 }] });
 
-  function setup(profile, estimates = []) {
+  function setup(profile, estimates = [], sources = [], summary = 'A plainer explanation of the idea.') {
     document.body.innerHTML = `<p id="t">${PARA}</p>`;
     vi.stubGlobal('ALCOIA_CONFIG', { SUMMARIZE_URL: 'https://api.test.invalid/api/summarize', TOKEN_URL: 'https://api.test.invalid/api/token', ASSIGNMENTS_URL, LEARNER_POLICY_PROFILE_URL: PROFILE_URL, LEARNER_POLICY_EVENTS_URL: EVENTS_URL, QUESTION_LEVELS_SUPPORTED: ['recognition'] });
     const summarize = [];
@@ -4352,11 +4259,12 @@ describe('ways of explaining adapt to this learner', () => {
         calls.push({ url: msg.url, options: msg.options });
         if (msg.url === PROFILE_URL) return cb({ ok: true, status: 200, data: profile });
         if (msg.url === `${ASSIGNMENTS_URL}/assign-s/knowledge-state/estimates`) return cb({ ok: true, status: 200, data: { estimates } });
+        if (msg.url.includes('/sources/for/')) return cb({ ok: true, status: 200, data: { sources } });
         return cb({ ok: true, status: 200, data: { recorded: true, candidates: [], estimates: [] } });
       }
       if (msg.url?.includes('/api/questions')) return cb({ ok: true, data: { questions: [{ q: 'Q?', options: ['a', 'b', 'c', 'd'], answerIndex: 0, explanation: 'e', span: 'a real span' }] } });
       summarize.push(msg.body);
-      return cb({ ok: true, data: { summary: 'A plainer explanation of the idea.' } });
+      return cb(summary ? { ok: true, data: { summary: `${summary}${sources.length ? ` (${summarize.length})` : ""}` } } : { ok: false });
     };
     return { calls, summarize };
   }
@@ -4375,6 +4283,70 @@ describe('ways of explaining adapt to this learner', () => {
     flush();
     await vi.waitFor(() => expect(events(calls).some((e) => e.scope === 'style' && e.key === 'explain_more:scenario' && e.shown === 1)).toBe(true));
     stopAdaptationSync();
+  });
+
+  it('starts from an idea the reader showed in another reading, and the card says so', async () => {
+    const id = (await import('../alcoia/src/content/signals/knowledge-unit.js')).computeKnowledgeUnitId(PARA);
+    const est = (o) => [{ knowledgeUnitId: id, level: 'insufficient', confidence: 'none', action: 'gather', kind: 'retrieve', reason: 'no_evidence', ...o }];
+    const run = async (o) => {
+      const { calls, summarize } = setup(null, est(o));
+      const { host, stopAdaptationSync } = await createHost(deps());
+      await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith('/knowledge-state/estimates'))).toBe(true));
+      await new Promise((r) => setTimeout(r, 20));
+      await help(host, 1);
+      const line = queryAlcoia('.sra-popup-body .sra-q-about').textContent;
+      closeAll(); stopAdaptationSync();
+      return { body: summarize.at(-1), line };
+    };
+    const known = await run({ heldIdea: 'Buying responds to price.', heldIdeaName: 'Price elasticity' });
+    expect(known.body).toMatchObject({ mode: 'explain_more', held: 'Buying responds to price.' });
+    expect(known.line).toBe('Starts from Price elasticity, which you answered well before.');
+    const shaky = await run({ prerequisiteIdea: 'Buying responds to price.', prerequisiteIdeaName: 'Price elasticity' });
+    expect(shaky.body).toMatchObject({ prerequisite: 'Buying responds to price.' });
+    expect(shaky.line).toBe('Starts with Price elasticity, which this part builds on.');
+  });
+
+  const PERSON = { id: 'src-1', type: 'link', title: 'A clear page', body: 'Read the second section.', url: 'https://example.org/x', sourceName: 'example.org', license: '', checkedOn: '2026-12-20' };
+  const help = (host, n, action = 'explain') => host.onIntervention({ action: 'ask', policyAction: action, evidence: ['e'], interventionId: `iv_p${n}` }, {}, document.getElementById('t'), 2);
+  const closeAll = () => document.querySelectorAll('.sra-close-btn').forEach((b) => b.click());
+
+  it('a person\'s explanation comes last: two from alcoia first, then the instructor\'s source instead of a third', async () => {
+    const { calls, summarize } = setup(null, [], [PERSON]);
+    const { host, stopAdaptationSync } = await createHost(deps());
+    await help(host, 1); expect(queryAlcoia('.sra-source-body')).toBeNull(); closeAll();
+    await help(host, 2); expect(queryAlcoia('.sra-source-body')).toBeNull(); closeAll();
+    const made = summarize.length;
+    expect(await help(host, 3)).toBe(true);
+    expect(queryAlcoia('.sra-source-body').textContent).toContain('second section');
+    expect(summarize.length).toBe(made); // no third explanation was asked for
+    expect(calls.some((c) => c.url.endsWith('/interventions') && JSON.parse(c.options.body).intervention_id === 'iv_p3')).toBe(true);
+    closeAll();
+    await help(host, 4); // each source is shown once: then the plainest explanation is made as before
+    expect(summarize.length).toBe(made + 1);
+    stopAdaptationSync();
+  });
+
+  it('"Not really" brings the person\'s explanation straight away', async () => {
+    setup(null, [], [PERSON]);
+    const { host, stopAdaptationSync } = await createHost(deps());
+    await help(host, 1);
+    queryAlcoia('.sra-q-helped-no').click();
+    expect(queryAlcoia('.sra-source-body')).not.toBeNull();
+    stopAdaptationSync();
+  });
+
+  it('steps in when no explanation could be made, and changes nothing when the instructor added none', async () => {
+    setup(null, [], [PERSON], null);
+    let h = await createHost(deps());
+    expect(await help(h.host, 1)).toBe(true);
+    expect(queryAlcoia('.sra-source-body')).not.toBeNull();
+    h.stopAdaptationSync();
+    closeAll();
+    setup(null);
+    h = await createHost(deps());
+    await help(h.host, 1);
+    expect(queryAlcoia('.sra-q-helped')).toBeNull();
+    h.stopAdaptationSync();
   });
 
   it('a second card on the same paragraph is a different style, even for a learner with no profile', async () => {

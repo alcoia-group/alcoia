@@ -30,6 +30,7 @@
  */
 
 import { t, uiLang, isRtl } from '../shared/i18n.js';
+import { growthLine, plantOf } from '../shared/plants.js';
 import { contextLineFor } from '../shared/context-line.js';
 import { whyFor } from '../shared/why-this.js';
 import { holdClassOf } from '../shared/hold-class.js';
@@ -116,6 +117,7 @@ export async function createHost(deps) {
   // knowledgeUnitId -> { level, confidence, action, kind, reason } as last stated by the server. Read by
   // learnerEstimateFor() below, which orchestrator.js passes to the intervention policy. Never persisted.
   const learnerEstimates = new Map();
+  const ideaName = (n) => (typeof n === 'string' ? n.trim().slice(0, 80) : '');
   function noteLearnerEstimate(e) {
     if (!e || typeof e.knowledgeUnitId !== 'string' || !e.knowledgeUnitId) return;
     if (e.action !== 'abstain' && e.action !== 'gather' && e.action !== 'intervene') return;
@@ -125,14 +127,28 @@ export async function createHost(deps) {
       ...(e.light === true ? { light: true } : {}),
       // A claim of the reading the learner has shown they hold, or an earlier one this paragraph rests on that they
       // have not: the document's own text, used only to aim an explanation (start from it / explain it first).
-      ...(typeof e.heldIdea === 'string' && e.heldIdea.trim() ? { heldIdea: e.heldIdea.trim().slice(0, 400) } : {}),
-      ...(typeof e.prerequisiteIdea === 'string' && e.prerequisiteIdea.trim() ? { prerequisiteIdea: e.prerequisiteIdea.trim().slice(0, 400) } : {}),
+      ...(typeof e.heldIdea === 'string' && e.heldIdea.trim() ? { heldIdea: e.heldIdea.trim().slice(0, 400), heldIdeaName: ideaName(e.heldIdeaName) } : {}),
+      ...(typeof e.prerequisiteIdea === 'string' && e.prerequisiteIdea.trim() ? { prerequisiteIdea: e.prerequisiteIdea.trim().slice(0, 400), prerequisiteIdeaName: ideaName(e.prerequisiteIdeaName) } : {}),
       ...(e.concept && typeof e.concept === 'object' ? { concept: e.concept } : {}),
       // Where the question ladder starts on this paragraph when nothing was answered on it this session.
       ...(['free_recall', 'scenario'].includes(e.startLevel) ? { startLevel: e.startLevel } : {}),
     });
   }
+  /* What the answer did, under the card: the plant for the idea it was about, and, when it applies, the dated line about
+   * having found it hard before. One quiet line, no score. A wrong answer adds nothing here: a plant never shrinks. */
+  function noteAfterAnswer(r) {
+    if (!r) return;
+    const lang = uiLang();
+    const icon = plantOf(r.growth?.stage)?.path ?? null;
+    if (r.thenAndNow?.missedAt) {
+      ui.addNoteToQuestionCard(t('then.line', lang, { date: friendlyDate(r.thenAndNow.missedAt, lang) }), { icon });
+      if (!r.growth || r.growth.stage === r.growth.from) return; // the dated line already says it went well
+    }
+    const line = growthLine(r.growth, t, lang);
+    if (line) ui.addNoteToQuestionCard(line, { icon });
+  }
   let submitOutcome = () => {};
+  let submitReason = () => {};
   if (assignmentId && getSession) {
     // Routes through background.js instead of fetching directly — a
     // content-script fetch to server.alcoia.app carries the host page's
@@ -146,6 +162,7 @@ export async function createHost(deps) {
       outcomesUrl: `${self.ALCOIA_CONFIG.ASSIGNMENTS_URL}/${encodeURIComponent(assignmentId)}/outcomes`,
       fetchImpl: proxyFetchModule.backgroundFetchImpl,
     });
+    submitReason = (fields) => { outcomesManager.submitReason(fields).catch(() => {}); };
     submitOutcome = (fields) => {
       // A session-recall review question (host.js's runSessionRecall, not
       // handleAsk) has no reliable numeric index — session-recall.js
@@ -160,69 +177,15 @@ export async function createHost(deps) {
       return outcomesManager.submit(fields)
         .then((r) => {
           if (r && r.learnerEstimate) noteLearnerEstimate(r.learnerEstimate);
-          if (r && r.thenAndNow && r.thenAndNow.missedAt) { try { ui.addNoteToQuestionCard(t('then.line', uiLang(), { date: friendlyDate(r.thenAndNow.missedAt, uiLang()) })); } catch (e) { /* the note is optional */ } }
+          try { noteAfterAnswer(r); } catch (e) { /* the note is optional */ }
           return r;
         })
         .catch(() => null);
     };
   }
 
-  // ── Scroll-kinematics reporting (item DC-1a) ────────────────────────────
-  // Identical gate to submitOutcome above, for the identical reason: the
-  // real server endpoint (confirmed by reading alcoiaServer's
-  // src/http/routes/scroll-sessions.js directly, not assumed) requires a
-  // real assignmentId and an active seat in that assignment's class — there
-  // is no server-side path for a general "any signed-in reader" corpus, so
-  // this stays a no-op for every ordinary content.js page exactly the way
-  // submitOutcome already does, unchanged from before this item. Called once
-  // per session, at unload (content.js's/viewer.js's own beforeunload
-  // handler), never mid-session — see kinematics.js's own header for why
-  // that specific moment needs keepalive:true, unlike submitOutcome's calls.
-  let submitKinematics = () => {};
-  if (assignmentId && getSession) {
-    // Same routing reason as submitOutcome above. Note: kinematics.js's own
-    // { keepalive: true } on its fetchImpl call is what mattered when this
-    // ran as a real content-script fetch at beforeunload; now that the
-    // actual network request happens inside background.js's own fetch()
-    // (a separate context, not tied to this tab's lifecycle), keepalive is
-    // inert there but harmless — the property this call still depends on,
-    // chrome.runtime.sendMessage() being dispatched before the page
-    // unloads, holds the same way it does for every other message this
-    // content script already sends unconditionally at unload.
-    const proxyFetchModule = await loadModule('src/shared/proxy-fetch.js');
-    const kinematicsModule = await loadModule('src/shared/kinematics.js');
-    const kinematicsManager = kinematicsModule.createKinematicsManager({
-      getSession,
-      kinematicsUrl: self.ALCOIA_CONFIG.KINEMATICS_URL,
-      fetchImpl: proxyFetchModule.backgroundFetchImpl,
-    });
-    submitKinematics = (kinematics) => {
-      kinematicsManager.submit({ assignmentId, kinematics }).catch(() => {});
-    };
-  }
-
-  // ── Explanation-event reporting (item DC-2 follow-up) ───────────────────
-  // Identical gate to submitOutcome/submitKinematics above, for the
-  // identical reason (confirmed by reading alcoiaServer's
-  // src/http/routes/explanation-events.js directly): the real endpoint
-  // requires a real assignmentId and an active class seat, so this stays a
-  // no-op for every ordinary content.js page. Fires mid-session, right
-  // after an explanation is shown (content.js's own call site) — never at
-  // unload, so no keepalive needed, unlike submitKinematics.
-  let reportExplanationEvent = () => {};
-  if (assignmentId && getSession) {
-    // Same routing reason as submitOutcome above.
-    const proxyFetchModule = await loadModule('src/shared/proxy-fetch.js');
-    const explanationEventsModule = await loadModule('src/shared/explanation-events.js');
-    const explanationEventsManager = explanationEventsModule.createExplanationEventsManager({
-      getSession,
-      explanationEventsUrl: `${self.ALCOIA_CONFIG.ASSIGNMENTS_URL}/${encodeURIComponent(assignmentId)}/explanation-events`,
-      fetchImpl: proxyFetchModule.backgroundFetchImpl,
-    });
-    reportExplanationEvent = (selectionType, paragraphIndex) => {
-      explanationEventsManager.submit({ selectionType, paragraphIndex }).catch(() => {});
-    };
-  }
+  // Scroll-motion summaries and "this reader opened an explanation of an equation" events used to be sent from here. Nothing
+  // ever read them, so they are no longer collected (24 December 2026, data minimisation).
 
   // ── Intervention reporting (intelligence-architecture audit, step 5) ────
   // Identical gate to submitOutcome/reportExplanationEvent above, for the
@@ -263,6 +226,7 @@ export async function createHost(deps) {
   // reading. It carries no text, only the paragraph number and its content hash, like every other outcome.
   const struggledUnits = new Set();
   const helpedUnits = new Set();
+  const markedUnits = new Set(); // paragraphs with a mark in the margin: not known to be hard, so not called smooth either
   const smoothSent = new Set();
   const SMOOTH_MIN_WORDS = 20;
   const SMOOTH_MAX_WPM = 900; // faster than this is skimming, not reading, so it is not recorded as smooth
@@ -505,6 +469,37 @@ export async function createHost(deps) {
         focusLevelBias = result.levelBias || null;
       }
     } catch (e) {}
+  }
+
+  // ── Explanations written by people (ASSIGNED readings only) ───────────────────────────────────────────────
+  // What the instructor added for readers who are still stuck after alcoia's own help (shared/sources.js). Never the first
+  // help, never on an ordinary web page, and nothing at all when the instructor added nothing.
+  let sourcesManager = null;
+  const shownSources = new Set();
+  if (assignmentId && getSession) {
+    try {
+      const proxyFetchModule = await loadModule('src/shared/proxy-fetch.js');
+      const sourcesModule = await loadModule('src/shared/sources.js');
+      sourcesManager = sourcesModule.createSourcesManager({
+        getSession,
+        sourcesUrl: `${self.ALCOIA_CONFIG.ASSIGNMENTS_URL}/${encodeURIComponent(assignmentId)}/sources/for`,
+        fetchImpl: proxyFetchModule.backgroundFetchImpl,
+      });
+    } catch (e) { /* sources are an extra */ }
+  }
+  async function nextSource(knowledgeUnitId, kind) {
+    if (!sourcesManager) return null;
+    return (await sourcesManager.forUnit(knowledgeUnitId, kind)).find((x) => !shownSources.has(x.id)) || null;
+  }
+  function showSourceCard(source, context = {}) {
+    if (!source || shownSources.has(source.id)) return false;
+    const shown = questionCard.showSource(source, {
+      ...context,
+      onOpen: () => poolAdd('source_opened', source.type),
+      onFeedback: (helped) => { poolAdd(helped ? 'source_helped' : 'source_not_helped', source.type); },
+    });
+    if (shown) { shownSources.add(source.id); poolAdd('source_shown', source.type); }
+    return shown;
   }
 
   // ── Exposure (ASSIGNED readings only) ────────────────────────────────────────────────────────────────────
@@ -1381,7 +1376,9 @@ export async function createHost(deps) {
     // same reportSelfState() affordances 1/2 already call — one signal
     // pathway, three ways to reach it.
     onSelfReport: reportSelfState,
-    fetchExplanation: (spanText, extra = {}) => fetchSummary(spanText, 'explain_more', '', { misconception: extra.misconception }),
+    fetchExplanation: (spanText, extra = {}) => fetchSummary(spanText, 'explain_more', '', { misconception: extra.misconception, style: extra.style }),
+    // Sent after the answer itself, which is already recorded: one of three words, assigned readings only.
+    onReason: (record, reason) => submitReason({ questionId: record.questionId, interventionId: record.interventionId, reason }),
     fetchGrading, // item 43 — free_recall/scenario only; question-card.js itself never calls this for recognition or adversarial
     onAnswered: (record) => {
       let answeredCard = null;
@@ -1784,6 +1781,18 @@ export async function createHost(deps) {
     } catch (e) { return false; }
   }
 
+  /* The last check before an automatic card goes up: wait for a pause in what the reader is doing (quiet-moment.js), then
+   * make sure the card still makes sense: the assistant and cards still on, no other card opened meanwhile, the paragraph
+   * still near the screen. A card the reader asked for goes up at once. */
+  async function goodMoment(el, decision) {
+    if (decision?.selfReported === true) return true;
+    const openBefore = !!ui.hasVisibleQuestionCard?.(); // the policy already ruled on a card that was open when it decided
+    if (orchestratorRef?.waitForQuiet && !(await orchestratorRef.waitForQuiet())) return false;
+    if (!s().assistantEnabled || s().showInterventions === false) return false;
+    if (!openBefore && ui.hasVisibleQuestionCard?.()) return false;
+    return !generationIsStale(el, Date.now());
+  }
+
   // A reader who asked for help (a self-report) must never be left with nothing when generation fails; an automatic
   // card that cannot be made stays silent, as before.
   function helpUnavailable(decision) {
@@ -1823,6 +1832,7 @@ export async function createHost(deps) {
       const questions = await withDeadline(fetchQuestions(text, opts), []);
       if (!questions.length) { helpUnavailable(decision); return false; }
       if (generationIsStale(el, startedAt)) return false;
+      if (!(await goodMoment(el, decision))) return false;
 
       let anchorRect = null;
       try { if (el) anchorRect = el.getBoundingClientRect(); } catch (e) {}
@@ -1911,14 +1921,15 @@ export async function createHost(deps) {
       // at how the ideas connect; any other explanation, and every repair, is unchanged.
       // (A connection note already shown on this paragraph is not repeated: the next card is a plain explanation.)
       const usedHere = helpUsedOn(identity.paragraphKey);
-      const relate = kind !== 'repair' && hasRelationCues(text) && !usedHere.has('relate');
+      // With an idea to start from, the explanation already is the connection, made from what this reader knows.
+      const est = learnerEstimates.get(identity.knowledgeUnitId);
+      const relate = kind !== 'repair' && hasRelationCues(text) && !usedHere.has('relate') && !est?.heldIdea && !est?.prerequisiteIdea;
       const mode = kind === 'repair' ? 'repair' : decision?.summaryMode === 'simplify' ? 'simplify' : relate ? 'relate' : 'explain_more';
       // The way of explaining is chosen from THIS learner's own results (their account profile), mostly the best so far and
       // sometimes another so the order can change. Only explain and repair have styles; with no profile there is none.
       // The KIND of difficulty picks the layout when it is clear. Someone who said "I don't know" needs the idea built from
       // an example, step by step, not a different wording; everything else keeps the learner's own learned order.
-      const kindEst = learnerEstimates.get(identity.knowledgeUnitId);
-      const preferStyles = kindEst?.reason === 'said_dont_know' ? ['example_first', 'step_by_step'] : null;
+      const preferStyles = est?.reason === 'said_dont_know' ? ['example_first', 'step_by_step'] : null;
       // Plainer on each later card for the same paragraph: the first card keeps the ordinary everyday-words wording, a
       // second asks for no jargon, a third for the smallest steps. Only the words change, never the facts.
       const helpsSoFar = [...usedHere].filter((t) => t.startsWith('#')).length;
@@ -1931,14 +1942,44 @@ export async function createHost(deps) {
         ? keyTermsModule.centralSentence(text) : null;
       // From the reading's own claims (document graph, via the estimates): a repair whose paragraph rests on an earlier
       // idea the learner has not shown they hold explains that idea first; otherwise an explanation starts from an idea
-      // they have shown they hold. Neither is sent for 'relate', which has its own shape. Both combine with the central
+      // they have shown they hold. Both combine with the central
       // sentence: the earlier or held idea is the starting point, the marked sentence is what gets explained.
-      const est = learnerEstimates.get(identity.knowledgeUnitId);
-      const ideaOpts = mode === 'relate' ? {} : est?.prerequisiteIdea ? { prerequisite: est.prerequisiteIdea } : est?.heldIdea ? { held: est.heldIdea } : {};
+      // Either idea may come from another reading: the server knows how this learner did on it there.
+      const ideaOpts = est?.prerequisiteIdea ? { prerequisite: est.prerequisiteIdea } : est?.heldIdea ? { held: est.heldIdea } : {};
+      const startsFrom = ideaOpts.prerequisite && est.prerequisiteIdeaName ? { key: 'card.startsFirst', idea: est.prerequisiteIdeaName }
+        : ideaOpts.held && est.heldIdeaName ? { key: 'card.startsKnown', idea: est.heldIdeaName } : null;
       const startedAt = Date.now();
+      // The bottom of the ladder. Two explanations here have not been enough, so one written by a person comes before a
+      // third from alcoia. With none to show, the plainest explanation is made as before.
+      const person = nextSource(identity.knowledgeUnitId, kind);
+      const showPerson = async () => {
+        const source = await withDeadline(person, null);
+        if (!source || generationIsStale(el, startedAt)) return false;
+        if (!(await goodMoment(el, decision))) return false;
+        let rect = null;
+        try { if (el) rect = el.getBoundingClientRect(); } catch (e) {}
+        if (!showSourceCard(source, { anchorRect: rect, why: whyFor(kind === 'repair' ? 'repair' : 'explain') })) return false;
+        if (el) highlightElement(el, 4000);
+        noteHelpUsed(identity.paragraphKey, 'source');
+        reportIntervention(decision.interventionId, identity.knowledgeUnitId, Number.isInteger(paragraphIndex) ? paragraphIndex : null, 'ask', text, kind === 'repair' ? 'repair' : 'explain');
+        return true;
+      };
+      if (helpsSoFar >= 2 && await showPerson()) return true;
       const generated = await withDeadline(fetchSummary(text, mode, '', { paragraphKey: identity.paragraphKey, style, focus: focusSentence, ...(plainness ? { plainness } : {}), ...ideaOpts }), null);
-      if (!generated) { helpUnavailable(decision); return false; }
+      if (!generated) {
+        if (await showPerson()) return true;
+        helpUnavailable(decision);
+        return false;
+      }
       if (generationIsStale(el, startedAt)) return false;
+      // Asked "Did this help?" when there is something to learn or something else to offer. "Not really" brings the
+      // person's explanation straight away: the reader just said this one did not do it.
+      const spare = await Promise.race([person, new Promise((r) => { setTimeout(() => r(null), 400); })]);
+      if (!(await goodMoment(el, decision))) return false;
+      const onFeedback = !style && !spare ? null : (helped) => {
+        if (style) { noteStyleFeedback(mode, style, helped); try { transferTracker?.noteTap(identity.knowledgeUnitId); } catch (e) {} }
+        return !helped && spare ? () => showSourceCard(spare, { anchorRect }) : undefined;
+      };
 
       let anchorRect = null;
       try { if (el) anchorRect = el.getBoundingClientRect(); } catch (e) {}
@@ -1956,10 +1997,12 @@ export async function createHost(deps) {
         interventionId,
         why: relate ? null : whyFor(kind === 'repair' ? 'repair' : 'explain'),
         ...(focusSentence ? { focusSentence } : {}),
-        ...(style ? { onFeedback: (helped) => { noteStyleFeedback(mode, style, helped); try { transferTracker?.noteTap(identity.knowledgeUnitId); } catch (e) {} } } : {}),
+        ...(startsFrom ? { startsFrom } : {}),
+        ...(onFeedback ? { onFeedback } : {}),
       });
       if (shown && style) noteStyleShown(mode, style, identity.paragraphKey);
       if (shown) noteHelpUsed(identity.paragraphKey, mode === 'relate' ? 'relate' : style || '_default');
+      if (shown) margin?.remove(identity.paragraphKey); // helped: the mark has done its job
       // The passage's key words stay marked on the page while the reader works through it (Settings can turn this off;
       // hover shows an x and a click removes a mark). Only when the card is about a paragraph element on the page.
       if (shown && el && s().autoKeyTerms !== false) {
@@ -1986,6 +2029,56 @@ export async function createHost(deps) {
     } finally {
       automaticInterventionGuard.release();
     }
+  }
+
+  /* Marks in the margin (margin-marks.js): the reader can open one for an explanation of that paragraph, or leave it. */
+  const MARK_SEEN_KEY = 'sra_mark_explained';
+  const marksModule = await loadModule('src/content/margin-marks.js');
+  const margin = typeof ui.createLayer !== 'function' ? null : marksModule.createMarginMarks({
+    createLayer: () => ui.createLayer(),
+    scrollBox: () => (document.documentElement.classList.contains('is-fullscreen') ? document.querySelector('.annotator') : null),
+    words: { get help() { return t('mark.help', uiLang()); }, get first() { return t('mark.first', uiLang()); } },
+    // Said once, ever: what the mark is.
+    explainOnce: async () => {
+      const got = await new Promise((resolve) => chrome.storage.local.get({ [MARK_SEEN_KEY]: false }, resolve));
+      if (got[MARK_SEEN_KEY]) return false;
+      chrome.storage.local.set({ [MARK_SEEN_KEY]: true });
+      return true;
+    },
+    onOpen: (data, el) => openMark(data, el),
+  });
+
+  async function addMark(el, paragraphIndex, reported) {
+    if (!margin || !s().assistantEnabled || s().showInterventions === false) return;
+    // A reader who turned cards away twice on this page asked to be left alone. "?" at the bottom is still there.
+    if ((orchestratorRef?.interventionPolicy?.stats?.().quietStage ?? 0) >= 2) return;
+    const text = String(el?.innerText || el?.textContent || '').trim();
+    if (wordCount(text) < 20) return;
+    const identity = computeIdentity(text);
+    const est = learnerEstimates.get(identity.knowledgeUnitId);
+    if (est?.action === 'abstain') return; // they have shown they know this one
+    if (!reported && identity.knowledgeUnitId) markedUnits.add(identity.knowledgeUnitId);
+    if (await snoozeControl.isActive()) return;
+    if (margin.add(identity.paragraphKey, el, { text, paragraphIndex, reported, identity })) {
+      try { decisionLog.record({ kind: 'mark_shown' }); } catch (e) {}
+    }
+  }
+
+  /* Opening a mark is the reader saying "yes, this one": it is counted as difficulty now, and answered with an explanation
+   * (a repair when their last answer here was wrong), through the same path as any help they ask for. */
+  async function openMark(data, el) {
+    const { text, paragraphIndex, identity } = data;
+    if (!data.reported) { data.reported = true; host.onStruggle(text, paragraphIndex, null, null); }
+    try { decisionLog.record({ kind: 'mark_opened' }); } catch (e) {}
+    const est = learnerEstimates.get(identity.knowledgeUnitId);
+    const kind = est?.action === 'intervene' && est.kind === 'repair' ? 'repair' : 'explain';
+    const decision = {
+      allow: true, action: 'ask', policyAction: kind, selfReported: true, reason: 'the reader opened a margin mark',
+      evidence: [], paragraphKey: identity.paragraphKey, interventionId: interventionIdModule.generateInterventionId(),
+    };
+    const shown = await handleExplainOrRepair(kind, decision, { signal: { text } }, el, paragraphIndex);
+    if (shown) orchestratorRef?.interventionPolicy?.record(decision);
+    return shown === true;
   }
 
   /* Intelligence-architecture audit, step 7 -- a due retention item becomes
@@ -2064,6 +2157,7 @@ export async function createHost(deps) {
       const questions = await withDeadline(fetchQuestions(text, opts), []);
       if (!questions.length) return;
       if (generationIsStale(null, startedAt)) return;
+      if (!(await goodMoment(null, decision))) return;
 
       const shown = questionCard.show(pickVariant(questions), {
         evidence: decision.evidence,
@@ -2125,7 +2219,12 @@ export async function createHost(deps) {
    *     what stayed. A paragraph is asked about at most once per session.
    * Questions alternate between multiple choice and fill-in-the-blank (choose the word). */
   const PROBE_FIRST_WORDS = 500;
-  const PROBE_EVERY_WORDS = 1000;
+  // Then 500 words after the last card of any kind, or at the end of a section when that comes first, as long as there was
+  // enough in it to ask about (owner decision, 25 December 2026). The gap between cards still applies on top.
+  const PROBE_EVERY_WORDS = 500;
+  const PROBE_SECTION_MIN_WORDS = 150;
+  // About one question for every 500 words read, so checks twice as often are not twice the questions.
+  const probeSize = () => Math.max(1, Math.min(PROBE_CAROUSEL_CAP, Math.round(probe.words / PROBE_EVERY_WORDS)));
   const PROBE_MIN_PARAGRAPH_WORDS = 30;
   // A quick check never appears within this long after a normal card, and if both are due at once the normal
   // card goes first (the check simply waits for the next paragraph).
@@ -2135,7 +2234,7 @@ export async function createHost(deps) {
     || (lastNormalCardAt !== 0 && Date.now() - lastNormalCardAt < PROBE_QUIET_MS)
     || lastCogState === 'struggling' || lastCogState === 'drifting' || lastCogState === 'away'
   );
-  const probe = { words: 0, nextAt: PROBE_FIRST_WORDS, counted: new Set(), asked: 0, busy: false, read: [], askedKeys: new Set() };
+  const probe = { words: 0, nextAt: PROBE_FIRST_WORDS, counted: new Set(), asked: 0, busy: false, sectionWaiting: false, read: [], askedKeys: new Set() };
   const PROBE_READ_CAP = 80;
   const wordCount = (t) => (String(t || '').trim().match(/\S+/g) || []).length;
   // Quick checks are spaced by how THIS learner has responded to them (their profile on the account): a learner who keeps
@@ -2184,6 +2283,7 @@ export async function createHost(deps) {
       // Each try is a different question: one already asked about this paragraph is passed over.
       const questions = fetched.filter((q) => !transferTracker.askedBefore(pick.unitId, q?.q));
       if (!questions.length) return;
+      if (!(await goodMoment(null, decision))) return;
       const chosen = pickVariant(questions);
       const shown = questionCard.show(chosen, {
         evidence: decision.evidence,
@@ -2216,11 +2316,11 @@ export async function createHost(deps) {
     if (words < SMOOTH_MIN_WORDS || !(dwellMs > 0)) return;
     if (words / (dwellMs / 60000) > SMOOTH_MAX_WPM) return;
     const unit = knowledgeUnitModule.computeKnowledgeUnitId(text);
-    if (!unit || smoothSent.has(unit) || struggledUnits.has(unit) || helpedUnits.has(unit)) return;
+    if (!unit || smoothSent.has(unit) || struggledUnits.has(unit) || helpedUnits.has(unit) || markedUnits.has(unit)) return;
     smoothSent.add(unit);
     submitOutcome({ paragraphIndex, struggled: false, reached: true, source: 'inline', knowledgeUnitId: unit });
   }
-  function probeCovered() { probe.words = 0; probe.read = []; probe.nextAt = Math.round(PROBE_EVERY_WORDS * (probeProfile()?.cooldownFactor ?? 1)); }
+  function probeCovered() { probe.sectionWaiting = false; probe.words = 0; probe.read = []; probe.nextAt = Math.round(PROBE_EVERY_WORDS * (probeProfile()?.cooldownFactor ?? 1)); }
 
   /* "Before you read on" (LearnHarness's predict-then-teach, kept to the reading): once the reader has read every
    * paragraph a later claim rests on, and before they reach it, one short question asks what they expect. Nothing to
@@ -2255,17 +2355,19 @@ export async function createHost(deps) {
   const PROBE_CAROUSEL_CAP = 3;
   async function runProbeCarousel(choices, first, decision) {
     if (!assignmentId) return false;
+    const size = probeSize();
     // Spread out, no repeated idea, new before already-tested (carousel-pick.js). A paragraph with no stored question, or one
     // that repeats an idea already in the run, falls through to the next.
-    const order = carouselPick.orderCandidates(choices.map((c) => ({ ...c, hasEvidence: learnerEstimates.has(c.identity?.knowledgeUnitId) })), PROBE_CAROUSEL_CAP);
+    const order = carouselPick.orderCandidates(choices.map((c) => ({ ...c, hasEvidence: learnerEstimates.has(c.identity?.knowledgeUnitId) })), size);
     const queue = [];
     for (const c of order) {
-      if (queue.length >= PROBE_CAROUSEL_CAP) break;
+      if (queue.length >= size) break;
       if (queue.some((k) => carouselPick.sameIdea(k.text, c.text))) continue;
       const qs = await fetchQuestions(c.text, { bankOnly: true });
       if (qs.length) queue.push({ ...c, question: pickVariant(qs) });
     }
     if (!queue.length) return false;
+    if (!(await goodMoment(null, decision))) return true; // no pause came: dropped, and still due at the next paragraph
     if (probeBlocked()) return true; // a normal card appeared while fetching; it has priority, the check is dropped
     let index = 0;
     let missed = 0;
@@ -2317,7 +2419,7 @@ export async function createHost(deps) {
   }
   let carouselAnswered = null;
 
-  async function checkProbe(text, paragraphIndex) {
+  async function checkProbe(text, paragraphIndex, sectionEnd = false) {
     if (!assignmentId || !getSession || !text) return;
     const key = text.slice(0, 80).trim();
     if (!probe.counted.has(key)) {
@@ -2329,8 +2431,11 @@ export async function createHost(deps) {
         if (probe.read.length > PROBE_READ_CAP) probe.read.shift();
       }
     }
-    if (probe.words < probe.nextAt || probe.busy) return;
-    if (wordCount(text) < PROBE_MIN_PARAGRAPH_WORDS) return; // wait for a substantive paragraph
+    const sectionDue = (sectionEnd || probe.sectionWaiting) && probe.words >= PROBE_SECTION_MIN_WORDS * (probeProfile()?.cooldownFactor ?? 1);
+    if ((probe.words < probe.nextAt && !sectionDue) || probe.busy) return;
+    // Not on the heels of a mark: a paragraph that may have been hard is not the moment for a routine check.
+    if (markedUnits.has(knowledgeUnitModule.computeKnowledgeUnitId(text))) { probe.sectionWaiting = sectionDue; return; }
+    if (wordCount(text) < PROBE_MIN_PARAGRAPH_WORDS && !sectionDue) return; // wait for a substantive paragraph
     if (!s().assistantEnabled || !orchestratorRef?.interventionPolicy) return;
     // Same "Show intervention popups" view-only switch as onIntervention and
     // checkRetentionCandidate — a quick check is still a card on screen.
@@ -2370,7 +2475,7 @@ export async function createHost(deps) {
       if (!questions.length && probe.asked % 2 === 1) questions = await fetchQuestions(text, { kind: 'recall' });
       if (!questions.length) return;
       // Fetching took time: a normal card may have appeared meanwhile. It has priority, so drop the check.
-      if (probeBlocked()) return;
+      if (!(await goodMoment(null, decision)) || probeBlocked()) return;
       const shown = questionCard.show(pickVariant(questions), {
         evidence: decision.evidence,
         paragraphKey: identity.paragraphKey,
@@ -2417,7 +2522,7 @@ export async function createHost(deps) {
     returnCheck.busy = true;
     try {
       const questions = await fetchQuestions(text, { kind: 'recall' });
-      if (!questions.length || probeBlocked()) return;
+      if (!questions.length || !(await goodMoment(null, decision)) || probeBlocked()) return;
       const shown = questionCard.show(pickVariant(questions), {
         evidence: decision.evidence,
         paragraphKey: identity.paragraphKey,
@@ -2529,7 +2634,7 @@ export async function createHost(deps) {
     // plain, synchronous getter — no new state is created here, this reads
     // straight through to ui-controller.js's own openPopups.
     isQuestionCardVisible: () => ui.hasVisibleQuestionCard(),
-    onParagraphRead: (text, dwellMs, paragraphIndex) => {
+    onParagraphRead: (text, dwellMs, paragraphIndex, { sectionEnd = false } = {}) => {
       sessionRecall.recordRead(text, dwellMs, paragraphIndex);
       // Intelligence-architecture audit, step 7 -- fire-and-forget, same
       // pattern as submitOutcome/reportIntervention elsewhere in this
@@ -2545,10 +2650,14 @@ export async function createHost(deps) {
       if (transferPreferred) checkTransferCandidate(text, paragraphIndex).catch(() => {});
       checkRetentionCandidate(text, paragraphIndex).catch(() => {});
       if (!transferPreferred) checkTransferCandidate(text, paragraphIndex).catch(() => {});
-      checkProbe(text, paragraphIndex).catch(() => {});
+      checkProbe(text, paragraphIndex, sectionEnd).catch(() => {});
       try { noteSmoothReading(text, dwellMs, paragraphIndex); } catch (e) { /* never blocks reading */ }
       checkPrediction(text).catch(() => {});
     },
+    // Maybe hard, not sure (or sure, but a card would come too soon): a mark in the margin. `reported` says the paragraph
+    // was already counted as difficulty, so opening the mark must not count it twice.
+    onUnsure: (el, paragraphIndex, { reported = false } = {}) => { addMark(el, paragraphIndex, reported).catch(() => {}); },
+    onRouteChange: () => { try { margin?.clear(); } catch (e) {} },
     onReturnCheck: (blurMs) => { checkReturnCheck(blurMs).catch(() => {}); },
     onStruggle: (text, paragraphIndex, substate, selfReported) => {
       sessionRecall.recordStruggle(text);
@@ -2624,14 +2733,6 @@ export async function createHost(deps) {
     // receipt, the simulate/manual AI-trigger path) need it directly, not
     // just through orchestrator.js's view of `host`.
     sessionTracker,
-    // Item DC-1a — content.js's/viewer.js's own beforeunload handler calls
-    // this directly, the same top-level-exposure reason as sessionTracker
-    // just above. Always safe to call unconditionally: a no-op unless this
-    // host was constructed with assignmentId+getSession (see above).
-    submitKinematics,
-    // Item DC-2 follow-up — same top-level exposure, same "always safe to
-    // call unconditionally" reason as submitKinematics just above.
-    reportExplanationEvent,
     // Step 27 — owned here (the timer is created here), so the ability to
     // stop it belongs here too, the same "unreachable otherwise" reasoning
     // orchestrator.js's own stop() already states for its idleTimer. Not

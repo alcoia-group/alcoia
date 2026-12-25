@@ -532,3 +532,49 @@ describe('scroll backtrack', () => {
     expect(m.onScroll()).toBeNull();
   });
 });
+
+describe('what the monitor can time', () => {
+  const words = (n) => Array.from({ length: n }, (_, i) => ['The', 'river', 'moves', 'slowly', 'past', 'old', 'stone', 'walls.'][i % 8]).join(' ');
+  // the reader's own pace: 60 words in 15 s (240 wpm), often enough to have a baseline and a spread
+  function warmUp(m, el) {
+    for (let i = 0; i < 12; i += 1) { m.enterParagraph(el); vi.advanceTimersByTime(14000 + (i % 3) * 1000); m.leaveParagraph(); }
+  }
+
+  it('paragraphs of 40 to 69 words are timed, so reading one far slower than usual is noticed', () => {
+    const m = createComprehensionMonitor({ minWords: 70, cooldown: 0 });
+    const el = { innerText: words(60) };
+    warmUp(m, el);
+    m.enterParagraph(el);
+    vi.advanceTimersByTime(60000);
+    expect(m.leaveParagraph()).toMatchObject({ type: 'speed_mismatch', subtype: 'too_slow', el });
+  });
+
+  it('shorter ones still are not', () => {
+    const m = createComprehensionMonitor({ minWords: 70, cooldown: 0 });
+    m.enterParagraph({ innerText: words(30) });
+    expect(m.getCurrentExpectation()).toBeNull();
+  });
+
+  it('uses the scroll position it is given (a box scrolling in full screen), not the window', () => {
+    const m = createComprehensionMonitor();
+    scrollTo(0);
+    for (const y of [100, 250, 400, 500]) { m.onScroll(y); vi.advanceTimersByTime(200); }
+    expect(m.onScroll(50)).toMatchObject({ type: 'backtrack', backtrackPx: 450 });
+  });
+
+  it('times a whole screen from the tracked paragraphs, which a PDF has only there', () => {
+    const run = (withBlocks) => {
+      const m = createComprehensionMonitor({ minWords: 70, cooldown: 0 });
+      const el = { innerText: words(120), getBoundingClientRect: () => ({ top: 10 - window.innerHeight, bottom: 300 - window.innerHeight, height: 290 }) }; // measured just after the jump away from it
+      const blocks = withBlocks ? () => [{ el, words: 120, media: false }] : undefined;
+      let y = 0;
+      const seen = [];
+      const page = (stay) => { y += window.innerHeight; seen.push(m.onScroll(y, blocks)); vi.advanceTimersByTime(stay); };
+      for (let i = 0; i < 16; i += 1) page(28000 + (i % 3) * 2000);
+      page(150000); page(1000);
+      return seen.filter(Boolean);
+    };
+    expect(run(true).at(-1)).toMatchObject({ subtype: 'too_slow', screen: true });
+    expect(run(false)).toEqual([]);
+  });
+});

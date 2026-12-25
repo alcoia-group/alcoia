@@ -41,6 +41,11 @@ function pick(root, index) {
 function rate(root, level) {
   if (level === null) root.querySelector('.sra-q-conf-skip').click();
   else root.querySelector(`.sra-q-conf-btn[data-conf="${level}"]`).click();
+  // "Say it first" (below) is passed by with one press everywhere it is not the subject of the test.
+  root.querySelector('.sra-q-say-show')?.click();
+}
+function rateOnly(root, level) {
+  root.querySelector(level === null ? '.sra-q-conf-skip' : `.sra-q-conf-btn[data-conf="${level}"]`).click();
 }
 
 function typeAnswer(root, text) {
@@ -218,7 +223,7 @@ describe('a wrong answer', () => {
     rate(ui.root, null);
     await vi.waitFor(() => expect(fetchExplanation).toHaveBeenCalledWith(QUESTION.span));
 
-    await vi.waitFor(() => expect(ui.root.querySelector('.sra-q-explain')?.textContent).toBe('more detail'));
+    await vi.waitFor(() => expect(ui.root.querySelector('.sra-q-explain')?.textContent).toMatch(/^more detail/));
   });
 });
 
@@ -1024,6 +1029,13 @@ describe('showExplanation() (Learning Intelligence step 24)', () => {
     expect(ui.root.querySelector('.sra-explain-text').textContent).toContain('A plain explanation of the idea.');
   });
 
+  it('says which idea it starts from, as text and never as markup', () => {
+    const ui = fakeUIWithKind();
+    const card = createQuestionCard({ ui, esc, responseSignals: createResponseSignals() });
+    card.showExplanation('explain', 'A plain explanation.', { startsFrom: { key: 'card.startsFirst', idea: '<b>Price</b>' } });
+    expect(ui.root.querySelector('.sra-q-about').textContent).toBe('Starts with <b>Price</b>, which this part builds on.');
+  });
+
   it('explain and repair cards show no badge and only a neutral accessible name', () => {
     for (const kind of ['explain', 'repair']) {
       const ui = fakeUIWithKind();
@@ -1182,5 +1194,87 @@ describe('showExplanation() everyday example', () => {
     const ui = fakeUIWithKind();
     createQuestionCard({ ui, esc, responseSignals: createResponseSignals() }).showExplanation('explain', 'A plain explanation of the idea.', {});
     expect(ui.root.querySelector('.sra-q-everyday')).toBeNull();
+  });
+});
+
+describe('what made you pick that one: asked only when the reader was sure and wrong', () => {
+  const make = (over = {}) => {
+    const ui = fakeUI();
+    const onAnswered = vi.fn(); const onReason = vi.fn();
+    const fetchExplanation = vi.fn(async () => 'The longer explanation.');
+    const card = createQuestionCard({ ui, esc, responseSignals: createResponseSignals(), onAnswered, onReason, onDismissed: () => {}, fetchExplanation, ...over });
+    const missSure = () => { card.show(QUESTION); pick(ui.root, 1); rateOnly(ui.root, 'high'); };
+    return { ui, card, onAnswered, onReason, fetchExplanation, missSure };
+  };
+  const tap = (ui, r) => ui.root.querySelector(`[data-reason="${r}"]`).click();
+
+  it('records the answer first, and does not say which option is right until the reader goes on', () => {
+    const { ui, onAnswered, fetchExplanation, missSure } = make();
+    missSure();
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(ui.root.querySelector('.sra-q-correct')).toBeNull();
+    expect(fetchExplanation).not.toHaveBeenCalled(); // no model call is spent while asking
+    ui.root.querySelector('.sra-q-say-show').click();
+    expect(ui.root.querySelector('.sra-q-correct')).toBeTruthy();
+  });
+
+  it('the reason picks the help: a misreading needs no model at all, a mix-up gets the side-by-side', async () => {
+    let m = make(); m.missSure(); tap(m.ui, 'misread');
+    expect(m.fetchExplanation).not.toHaveBeenCalled();
+    expect(m.ui.root.querySelector('.sra-q-span')).toBeTruthy();
+    expect(m.onReason.mock.calls[0][1]).toBe('misread');
+    m = make(); m.missSure(); tap(m.ui, 'mixed');
+    expect(m.fetchExplanation.mock.calls[0][1]).toEqual({ style: 'contrast' });
+    m = make(); m.missSure(); m.ui.root.querySelector('.sra-q-say-show').click();
+    expect(m.onReason).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(m.ui.root.textContent).toContain('Written by AI and can be wrong.'));
+  });
+
+  it('is not asked when the reader was unsure, guessing, right, or in a quick check', () => {
+    for (const [index, conf, context] of [[1, 'low', {}], [1, null, {}], [1, 'guess', {}], [0, 'high', {}], [1, undefined, { carousel: { index: 0, total: 1, onNext: () => {}, onStop: () => {} } }]]) {
+      const { ui, card } = make();
+      card.show(QUESTION, context);
+      pick(ui.root, index);
+      if (conf !== undefined) rateOnly(ui.root, conf);
+      expect(ui.root.querySelector('.sra-q-say')).toBeNull();
+    }
+  });
+
+  it('is asked at most twice on a page', () => {
+    const { ui, missSure } = make();
+    missSure(); tap(ui, 'before'); missSure(); tap(ui, 'before'); missSure();
+    expect(ui.root.querySelector('.sra-q-say')).toBeNull();
+    expect(ui.root.querySelector('.sra-q-correct')).toBeTruthy();
+  });
+});
+
+describe('an explanation written by a person', () => {
+  const SOURCE = { id: 's1', type: 'wikipedia', title: 'Osmosis', body: 'Water moves <b>across</b> a membrane.', url: 'https://en.wikipedia.org/wiki/Osmosis', sourceName: 'Wikipedia', license: 'CC BY-SA 4.0', checkedOn: '2026-12-20' };
+  const make = () => { const ui = fakeUI(); return { ui, card: createQuestionCard({ ui, esc, responseSignals: createResponseSignals() }) }; };
+
+  it('names the source, its licence and the date, and opens the page without saying where the reader came from', () => {
+    const { ui, card } = make();
+    expect(card.showSource(SOURCE)).toBe(true);
+    expect(ui.root.textContent).toContain('Open Wikipedia');
+    expect(ui.root.textContent).toContain('CC BY-SA 4.0');
+    expect(ui.root.textContent).toMatch(/Chosen by your instructor on Dec 20, 2026/);
+    expect(ui.root.querySelector('.sra-source-body').querySelector('b')).toBeNull();
+    const a = ui.root.querySelector('a');
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(a.target).toBe('_blank');
+  });
+
+  it('shows the site icon only as image data, never as an address on that site', () => {
+    const { ui, card } = make();
+    card.showSource({ ...SOURCE, icon: 'data:image/png;base64,AAAA' });
+    expect(ui.root.querySelector('.sra-source-icon').src).toMatch(/^data:image/);
+  });
+
+  it('an instructor\'s own words say so and need no link', () => {
+    const { ui, card } = make();
+    card.showSource({ id: 's2', type: 'own_words', title: '', body: 'Think of a queue.', url: null, sourceName: 'Your instructor', license: '', checkedOn: null });
+    expect(ui.root.textContent).toContain('From your instructor');
+    expect(ui.root.querySelector('a')).toBeNull();
+    expect(card.showSource({ id: 's3', type: 'link', body: '', url: null })).toBe(false);
   });
 });
