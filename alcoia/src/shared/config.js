@@ -51,6 +51,7 @@
     // Named explicitly in SERVER-ARCHITECTURE.md §4: "POST
     // /api/auth/extension-session/exchange is the only thing that turns a
     // code into an actual extension session."
+    SIGN_OUT_URL: BACKEND_ORIGIN + '/api/auth/sign-out',
     EXTENSION_SESSION_EXCHANGE_URL: BACKEND_ORIGIN + '/api/auth/extension-session/exchange',
     // Mirrors src/shared/session.js's own STORAGE_KEY export — duplicated
     // here (not imported; see that file's header) so background.js, which
