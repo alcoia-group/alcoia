@@ -2368,7 +2368,7 @@ export async function createHost(deps) {
     const lead = t('pred.before', uiLang());
     const shown = questionCard.showExplanation('explain', `${lead} ${p.prompt}`, {
       paragraphKey: `pred:${p.unitId}`, isPrompt: true,
-      write: { onDone: (written) => predictionsWritten.set(p.unitId, written) },
+      write: { onDone: (written) => predictionsWritten.set(p.unitId, written.replace(/[.。]+$/, '')) },
     });
     if (shown) orchestratorRef.interventionPolicy.record(decision);
   }

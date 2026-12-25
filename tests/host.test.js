@@ -4366,7 +4366,7 @@ describe('ways of explaining adapt to this learner', () => {
     host.onParagraphRead(PARA, 5000, 0);
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-answer-input')).not.toBeNull());
     expect(queryAlcoia('.sra-explain-text').textContent).toBe('Before you read on: What do you expect when many similar goods are on sale?');
-    queryAlcoia('.sra-q-answer-input').value = 'They buy the cheap one';
+    queryAlcoia('.sra-q-answer-input').value = 'They buy the cheap one.';
     queryAlcoia('.sra-q-skip').click();
     host.onParagraphRead(LATER, 5000, 1);
     await vi.waitFor(() => expect(queryAlcoia('.sra-explain-text')?.textContent).toBe('You expected: “They buy the cheap one”. Do you still think so?'));
