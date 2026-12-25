@@ -1375,7 +1375,7 @@ describe('turning cards away within one reading: fewer cards, then none', () => 
 
 /* A self-report is the reader asking for help: it overrides the limits that keep AUTOMATIC cards from being a nuisance. */
 describe('a self-report overrides the limits on automatic cards', () => {
-  it("\"I'm stuck\" gets an explanation; the same state found by alcoia, and lost focus, still get a question", () => {
+  it("\"I'm stuck\" gets an explanation; the same state found by alcoia still gets a question", () => {
     const p = () => createInterventionPolicy({ now: () => 1_000_000 });
     expect(p().evaluate(selfReport({ substate: 'confusion' })).policyAction).toBe('explain');
     expect(p().evaluate({ ...selfReport({ substate: 'confusion' }), isSelfReported: false }).policyAction).toBe('retrieve');
