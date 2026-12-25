@@ -143,6 +143,8 @@ export async function createOrchestrator(deps) {
   }
   const progressionEntropy = entropyModule.createProgressionEntropy();
   const scrollKinematicsTracker = kinematicsTrackerModule.createScrollKinematicsTracker();
+  const quietModule = await loadModule('src/content/quiet-moment.js');
+  const quietMoment = quietModule.createQuietMoment();
   const awayDetector       = awayModule.createAwayDetector(awayOpts || {});
   // One slow paragraph is not enough to call struggle: a second piece of evidence is needed (see the module).
   const struggleEvidence   = evidenceModule.createStruggleEvidenceRule(evidenceRuleOpts || {});
@@ -176,6 +178,20 @@ export async function createOrchestrator(deps) {
   let idleTimer = null;
   let interventionInFlight = false;
   let lastLoggedLabel = null;
+
+  // A struggle belongs to one paragraph and ends when the reader gets through another one without trouble. Nothing used
+  // to end it: reading on quietly sends the engine no signal, so one hard paragraph left the whole rest of the reading
+  // marked "struggling", which stopped the smooth-reading rows and the quick checks the class view depends on.
+  const SETTLE_MIN_WORDS = 20;
+  const SETTLE_MAX_WPM = 900; // faster than this the paragraph was scrolled past, not read
+  let stateEl = null; // the paragraph the current state is about
+  function settleAfter(left, speedSignal) {
+    if (speedSignal || !left || left.media || left.el === stateEl) return;
+    const label = stateEngine.getState().label;
+    if (label !== 'struggling' && label !== 'drifting') return;
+    if (!(left.words >= SETTLE_MIN_WORDS) || !(left.dwellMs > 0) || left.words / (left.dwellMs / 60000) > SETTLE_MAX_WPM) return;
+    stateEngine.update({ reading: [] });
+  }
 
   /* Drains every detector and hands the batch over in one go, so the engine
    * sees a whole moment rather than a sequence of unrelated nudges. */
@@ -226,6 +242,7 @@ export async function createOrchestrator(deps) {
     if (!transition) return;
 
     let speedSignal = null;
+    let paragraphRead = null;
     if (transition.left) {
       // Feeds intervention-policy's session cap — content read earns budget.
       try {
@@ -234,6 +251,8 @@ export async function createOrchestrator(deps) {
         });
       } catch (e) {}
       try { speedSignal = comprehensionMonitor.leaveParagraph(); } catch (e) {}
+      // Before the paragraph is handed over as read, so this one already counts as read without trouble.
+      try { settleAfter(transition.left, speedSignal); } catch (e) {}
       const leftText = transition.left.el
         ? (transition.left.el.innerText || transition.left.el.textContent || '').trim()
         : '';
@@ -246,9 +265,7 @@ export async function createOrchestrator(deps) {
         // question generated from a candidate it selects can carry a real
         // paragraph_index when reporting a quiz outcome under assignment
         // context.
-        if (host.onParagraphRead) {
-          try { host.onParagraphRead(leftText, transition.left.dwellMs, transition.left.index); } catch (e) {}
-        }
+        paragraphRead = () => { try { host.onParagraphRead?.(leftText, transition.left.dwellMs, transition.left.index); } catch (e) {} };
       }
       // Feeds coverage-gate.js — "read enough to offer the quiz on".
       try {
@@ -277,6 +294,9 @@ export async function createOrchestrator(deps) {
     try { scrollRegression.update(transition); } catch (e) {}
     try { progressionEntropy.update(transition); } catch (e) {}
     pumpSignals(speedSignal);
+    // Last, once it is known whether this paragraph was hard. A routine check offered from here used to go up first and
+    // take the help card's place, and a hard paragraph was first sent as read without trouble.
+    paragraphRead?.();
   }
 
   // The reader selected text and asked for help on it: make the paragraph that holds the selection the one being read,
@@ -297,12 +317,26 @@ export async function createOrchestrator(deps) {
 
   // ── The one path to the reader ───────────────────────────────────────────
   stateEngine.subscribe(async (state) => {
+    // A wrong answer is about the question's own paragraph, which can be many screens back. The card explains it and
+    // sends it as an answer. It says nothing about the paragraph in view, so it is not filed as a struggle there, does
+    // not open a second card about it, and does not stop the rest of a run of quick checks.
+    if (state.label === 'struggling' && state.signal?.type === 'response') {
+      try { host.sessionTracker.recordState(state.label); } catch (e) {}
+      return;
+    }
     host.setCogState(state.label);
     try { chrome.storage.local.set({ sra_current_state: state.label }); } catch (e) {}
     try { host.sessionTracker.recordState(state.label); } catch (e) {}
 
     const currentParagraph = host.getCurrentParagraph();
-    const currentEl = currentParagraph?.type === 'dom' ? currentParagraph.data : null;
+    const activeEl = currentParagraph?.type === 'dom' ? currentParagraph.data : null;
+    // The paragraph this is about. A slow paragraph is only known once the reader has left it, and a re-read once they
+    // have moved on again, so by now the ACTIVE paragraph is usually the next one. The signal carries the right one.
+    const signalEl = state.signal?.el || null;
+    const signalIndex = signalEl ? paragraphTracker.getIndex(signalEl) : null;
+    const currentEl = signalIndex != null ? signalEl : activeEl;
+    const aboutIndex = signalIndex != null ? signalIndex : activeParagraphIndex();
+    stateEl = currentEl;
 
     if (state.label === 'struggling' && host.onStruggle) {
       const t = state.signal?.text || (currentEl && (currentEl.innerText || currentEl.textContent)) || '';
@@ -328,7 +362,7 @@ export async function createOrchestrator(deps) {
       const substate = state.substate && state.substate !== SUBSTATES.UNCLEAR ? state.substate : null;
       const selfReported = substate ? state.signal?.type === 'self_report' : null;
       if (t) {
-        try { host.onStruggle(t.trim(), activeParagraphIndex(), substate, selfReported); } catch (e) {}
+        try { host.onStruggle(t.trim(), aboutIndex, substate, selfReported); } catch (e) {}
       }
     }
     // Step 9A: host.isQuestionCardVisible() is the one callback that
@@ -375,11 +409,11 @@ export async function createOrchestrator(deps) {
         } catch (e) {}
       }
 
-      // Item S6/E4 follow-up: the active paragraph's index, threaded
-      // through to whatever question ends up asked — see this file's own
+      // Item S6/E4 follow-up: the index of the paragraph this is about,
+      // threaded through to whatever question ends up asked — see this file's own
       // comment on the onStruggle call site above for why it has to be
       // captured here rather than derived later from the question's text.
-      const shown = await host.onIntervention(decision, state, target, activeParagraphIndex());
+      const shown = await host.onIntervention(decision, state, target, aboutIndex);
 
       // Budget is spent once, and only for something the reader actually saw.
       if (shown) {
@@ -413,6 +447,11 @@ export async function createOrchestrator(deps) {
     for (const type of ['mousemove', 'keydown', 'pointerdown', 'wheel', 'touchstart', 'scroll']) {
       window.addEventListener(type, () => noteAway('input'), { passive: true, signal });
     }
+    // What the reader is in the middle of, so an automatic card can wait for a pause (quiet-moment.js).
+    const quiet = (type, kind) => document.addEventListener(type, (e) => quietMoment.note(kind, e.composedPath?.()[0] ?? e.target), { passive: true, capture: true, signal });
+    quiet('keydown', 'key'); quiet('pointerdown', 'press'); quiet('pointerup', 'release'); quiet('pointercancel', 'release');
+    window.addEventListener('blur', () => quietMoment.note('release'), { signal });
+
     // A value pulled from the account after startup (a new device) seeds the line while nothing is learned here yet.
     try {
       const onLine = (changes, area) => { if (area === 'local' && changes[LINE_KEY] && readingLineLearner.samples() === 0) readingLineLearner.seed(changes[LINE_KEY].newValue); };
@@ -438,6 +477,7 @@ export async function createOrchestrator(deps) {
       const fromWindow = ev.target === document;
       if (!fromWindow && !(box && ev.target === box)) return;
       const y = fromWindow ? window.scrollY : box.scrollTop;
+      quietMoment.note('scroll');
       try {
         scrollDynamics.update(y);
         // Same gate as scrollDynamics above — a reader who turned off
@@ -451,7 +491,9 @@ export async function createOrchestrator(deps) {
           const py = cursorTracker.getPointerY();
           if (Number.isFinite(py)) { lastLineSampleAt = stamp; noteReadingPosition(py, 1); }
         }
-        const signal = comprehensionMonitor.onScroll();
+        // The position of whatever is scrolling (the box in full screen), and the paragraphs being tracked: a PDF has none
+        // in the page itself.
+        const signal = comprehensionMonitor.onScroll(y, () => paragraphTracker.list());
         if (signal) pumpSignals(signal);
       } catch (e) {}
     }, { passive: true, capture: true, signal });
@@ -462,6 +504,7 @@ export async function createOrchestrator(deps) {
     let selectionDebounce = null;
     document.addEventListener('selectionchange', () => {
       if (!s().comprehensionCheckEnabled) return;
+      quietMoment.note('selection');
       clearTimeout(selectionDebounce);
       selectionDebounce = setTimeout(() => {
         try {
@@ -573,6 +616,7 @@ export async function createOrchestrator(deps) {
     awayDetector,
     handleAway,
     isAway: () => awayActive,
+    waitForQuiet: () => quietMoment.wait(),
     syncParagraph,
     activateParagraphOf,
     pumpSignals,

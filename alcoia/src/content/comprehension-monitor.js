@@ -208,6 +208,7 @@ export function createComprehensionMonitor(opts = {}) {
   const SPEED_RATIO_SLOW   = 0.50;                          // <50% of personal baseline = too slow
   const MIN_WORD_COUNT     = opts.minWords        || 70;
   const MIN_DIFFICULTY     = opts.minDifficulty   || 58;    // FK score < 58 = dense enough to monitor
+  const MIN_SLOW_WORDS     = Math.min(MIN_WORD_COUNT, 40);  // shorter than this, pace says too little
   const BACKTRACK_WINDOW   = opts.backtrackWindow || 4000;
   const COOLDOWN_MS        = opts.cooldown        || 30000;
 
@@ -264,7 +265,9 @@ export function createComprehensionMonitor(opts = {}) {
     loadLexicon(lang).catch(() => {});
     // Was `text.split(/\s+/).length`, which is 1 for a whole CJK paragraph, so
     // this returned early on every one of them and the monitor produced nothing.
-    if (countWords(text, lang) < MIN_WORD_COUNT) return;
+    // "Too slow" is judged from 40 words up and "too fast" from MIN_WORD_COUNT (leaveParagraph). This used to turn away
+    // everything under MIN_WORD_COUNT, so paragraphs of 40 to 69 words, very common, were never timed at all.
+    if (countWords(text, lang) < MIN_SLOW_WORDS) return;
     const readability = analyzeDifficulty(text, { lang });
     /* Invariant 5: text-difficulty.js's structureIsUnreadable() case (a
      * script such as Thai or Khmer with no terminal punctuation, so the
@@ -341,7 +344,7 @@ export function createComprehensionMonitor(opts = {}) {
     }
 
     // Too slow compared to personal baseline (silent struggle)
-    if (wpmBaseline.hasSamples(lang) && elapsed > 3000 && r.wordCount >= 40) {
+    if (wpmBaseline.hasSamples(lang) && elapsed > 3000 && r.wordCount >= MIN_SLOW_WORDS) {
       const baseWpm     = wpmBaseline.get(lang);
       const actualWpm   = (r.wordCount / elapsed) * 60000;
       const slowRatio   = actualWpm / baseWpm;
@@ -382,10 +385,13 @@ export function createComprehensionMonitor(opts = {}) {
     } catch (e) { return null; }
   }
 
-  function screenContents(shift) {
+  function screenContents(shift, getBlocks) {
     const H = window.innerHeight;
     const out = [];
-    for (const el of document.querySelectorAll('p, li, blockquote')) {
+    // The tracked paragraphs when the caller has them: a PDF's paragraphs are not elements in the page, so looking for
+    // <p> there found nothing and a reader paging through a PDF was never timed.
+    const tracked = getBlocks ? getBlocks().filter((b) => !b.media).map((b) => b.el) : null;
+    for (const el of tracked || document.querySelectorAll('p, li, blockquote')) {
       let rect;
       try { rect = el.getBoundingClientRect(); } catch (e) { continue; }
       if (!(rect.height > 0)) continue;
@@ -403,8 +409,8 @@ export function createComprehensionMonitor(opts = {}) {
 
   /* Judge the screen the reader has just left. Same two outcomes as a paragraph (unusually slow or fast for
    * this reader), judged against the reader's own spread of per-screen residuals. */
-  function judgeScreen(stay, currentY) {
-    const items = screenContents(currentY - stay.settleY);
+  function judgeScreen(stay, currentY, getBlocks) {
+    const items = screenContents(currentY - stay.settleY, getBlocks);
     if (!items.length) return null;
     const lang = items[0].a.lang || 'en';
     let words = 0;
@@ -458,9 +464,11 @@ export function createComprehensionMonitor(opts = {}) {
     return null;
   }
 
-  function onScroll() {
+  /* y: the scroll position of what is scrolling (default the window; full screen in the workspace scrolls a box).
+   * getBlocks: () => the tracked paragraphs, for timing a whole screen. */
+  function onScroll(y, getBlocks) {
     const now      = Date.now();
-    const currentY = window.scrollY;
+    const currentY = Number.isFinite(y) ? y : window.scrollY;
     const delta    = currentY - lastScrollY;
     lastScrollY    = currentY;
 
@@ -469,7 +477,7 @@ export function createComprehensionMonitor(opts = {}) {
     let screenSignal = null;
     const stay = screenTiming.noteScroll(currentY);
     if (stay && screenTiming.isScreenMode()) {
-      try { screenSignal = judgeScreen(stay, currentY); } catch (e) { screenSignal = null; }
+      try { screenSignal = judgeScreen(stay, currentY, getBlocks); } catch (e) { screenSignal = null; }
     }
 
     recentScrollY.push({ y: currentY, t: now });

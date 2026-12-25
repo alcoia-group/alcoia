@@ -500,7 +500,9 @@ export function createReadingStateEngine(config = {}) {
                     Math.abs(next.confidence - current.confidence) > 0.001 ||
                     // A self-report is something the reader just did on purpose. Pressing the same answer again while the
                     // state has not moved (still "overload" from the last press) is a new request for help, not a repeat.
-                    (next.isSelfReported && next.signal !== current.signal);
+                    (next.isSelfReported && next.signal !== current.signal) ||
+                    // The same thing on another paragraph is news: three slow paragraphs in a row are three, not one.
+                    (!!next.signal?.el && next.signal.el !== current.signal?.el);
     current = next;
     if (!changed) return current;
     for (const fn of subscribers) {

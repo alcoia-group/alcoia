@@ -63,3 +63,13 @@ Same day, owner decision: a right answer is green (`--alc-right`) and a wrong on
 - Eight new strings in 12 languages, not reviewed by native speakers. Not checked inside the extension on a real web page.
 - **AI is labelled** (EU AI Act article 50, in force since 2 August 2026): "Written by AI ..." under every explanation (`card.byAi`, `card.checkText`) and `data-ai-generated` on its element. Do not remove either.
 - **No longer collected:** scroll-motion summaries and "opened an explanation of an equation" events. Nothing used them.
+
+## 25 December 2026: struggles belong to the right paragraph, and cards wait for a pause
+- **Which paragraph.** A slow paragraph is only known once the reader has left it, so `onStruggle`, the card, the learner estimate and the paragraph number used to be about the NEXT one. The orchestrator now uses the element the signal carries (`signalEl`), and falls back to the active paragraph for a self-report.
+- **When it ends.** Nothing ever ended a struggle, so after one hard paragraph the rest of the page stayed `struggling`: no smooth-reading rows, no quick checks, and further hard paragraphs were swallowed as "no change". `settleAfter` ends it when another paragraph is read without trouble (20 words or more, not scrolled past), and the engine reports the same state on a different paragraph.
+- **Wrong answers** are about the question's own paragraph. They are no longer filed as a struggle on the paragraph in view, open no second card, and no longer stop a run of quick checks.
+- **Help before checks.** `onParagraphRead` now runs after the signals of the same moment, so a quick check cannot take the place of a help card, and a hard paragraph is not first sent as read without trouble.
+- **A small scroll back** (150 px in 4 s) is not a struggle on its own. It only confirms a slow paragraph (`slow_then_scrolled_back`).
+- **What can be timed:** paragraphs of 40 to 69 words (they never were), readers who page through a PDF, and full screen in the workspace (`onScroll(y, getBlocks)`).
+- **The moment** (`quiet-moment.js`, `goodMoment` in `host.js`): an automatic card waits while the reader types, selects or scrolls, and is dropped after 8 seconds without a pause. Dropping spends nothing, and what was detected has already been reported. A card the reader asked for never waits.
+- Times are first guesses. `tests/struggle-attribution.test.js` failed on the old code in 9 of 10 cases. More struggles now reach the class view than before, and on the right paragraphs, so do not compare its figures with earlier ones.
