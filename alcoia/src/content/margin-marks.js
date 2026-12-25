@@ -72,10 +72,15 @@ export function createMarginMarks({ createLayer, onOpen, words = {}, explainOnce
     if (!m) { closeBubble(); return; }
     bubble.el.hidden = m.btn.hidden;
     if (m.btn.hidden) return;
-    const w = Math.min(260, win.innerWidth - 24);
+    const x = parseFloat(m.btn.style.left);
+    const y = parseFloat(m.btn.style.top);
+    // Out in the margin when there is room for it, so it covers no text; else just under the mark.
+    const room = x - 8 - 12;
+    const outside = room >= 170;
+    const w = outside ? Math.min(240, room) : Math.min(260, win.innerWidth - 24);
     bubble.el.style.width = `${w}px`;
-    bubble.el.style.left = `${Math.max(12, Math.min(win.innerWidth - w - 12, parseFloat(m.btn.style.left)))}px`;
-    bubble.el.style.top = `${parseFloat(m.btn.style.top) + MARK_SIZE + 8}px`;
+    bubble.el.style.left = `${outside ? x - 8 - w : Math.max(12, Math.min(win.innerWidth - w - 12, x))}px`;
+    bubble.el.style.top = `${outside ? y - 8 : y + MARK_SIZE + 8}px`;
   }
   function closeBubble() { bubble?.el.remove(); bubble = null; }
 

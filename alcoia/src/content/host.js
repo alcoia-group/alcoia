@@ -2229,7 +2229,7 @@ export async function createHost(deps) {
     || (lastNormalCardAt !== 0 && Date.now() - lastNormalCardAt < PROBE_QUIET_MS)
     || lastCogState === 'struggling' || lastCogState === 'drifting' || lastCogState === 'away'
   );
-  const probe = { words: 0, nextAt: PROBE_FIRST_WORDS, counted: new Set(), asked: 0, busy: false, read: [], askedKeys: new Set() };
+  const probe = { words: 0, nextAt: PROBE_FIRST_WORDS, counted: new Set(), asked: 0, busy: false, sectionWaiting: false, read: [], askedKeys: new Set() };
   const PROBE_READ_CAP = 80;
   const wordCount = (t) => (String(t || '').trim().match(/\S+/g) || []).length;
   // Quick checks are spaced by how THIS learner has responded to them (their profile on the account): a learner who keeps
@@ -2315,7 +2315,7 @@ export async function createHost(deps) {
     smoothSent.add(unit);
     submitOutcome({ paragraphIndex, struggled: false, reached: true, source: 'inline', knowledgeUnitId: unit });
   }
-  function probeCovered() { probe.words = 0; probe.read = []; probe.nextAt = Math.round(PROBE_EVERY_WORDS * (probeProfile()?.cooldownFactor ?? 1)); }
+  function probeCovered() { probe.sectionWaiting = false; probe.words = 0; probe.read = []; probe.nextAt = Math.round(PROBE_EVERY_WORDS * (probeProfile()?.cooldownFactor ?? 1)); }
 
   /* "Before you read on" (LearnHarness's predict-then-teach, kept to the reading): once the reader has read every
    * paragraph a later claim rests on, and before they reach it, one short question asks what they expect. Nothing to
@@ -2426,8 +2426,10 @@ export async function createHost(deps) {
         if (probe.read.length > PROBE_READ_CAP) probe.read.shift();
       }
     }
-    const sectionDue = sectionEnd && probe.words >= PROBE_SECTION_MIN_WORDS * (probeProfile()?.cooldownFactor ?? 1);
+    const sectionDue = (sectionEnd || probe.sectionWaiting) && probe.words >= PROBE_SECTION_MIN_WORDS * (probeProfile()?.cooldownFactor ?? 1);
     if ((probe.words < probe.nextAt && !sectionDue) || probe.busy) return;
+    // Not on the heels of a mark: a paragraph that may have been hard is not the moment for a routine check.
+    if (markedUnits.has(knowledgeUnitModule.computeKnowledgeUnitId(text))) { probe.sectionWaiting = sectionDue; return; }
     if (wordCount(text) < PROBE_MIN_PARAGRAPH_WORDS && !sectionDue) return; // wait for a substantive paragraph
     if (!s().assistantEnabled || !orchestratorRef?.interventionPolicy) return;
     // Same "Show intervention popups" view-only switch as onIntervention and

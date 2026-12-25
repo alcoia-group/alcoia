@@ -300,6 +300,7 @@
 .sra-mark[aria-busy="true"] { cursor: progress; background: var(--alc-surface); }
 .sra-mark-note {
   position: fixed;
+  box-sizing: border-box;
   padding: 10px 12px;
   border: 1px solid var(--alc-border-2);
   border-radius: var(--alc-radius);

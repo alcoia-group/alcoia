@@ -3940,6 +3940,19 @@ describe('scheduled quick checks (probes)', () => {
     expect(queryAlcoia('.sra-mark')).toBeNull();
   });
 
+  it('waits one paragraph when the last one was just marked as maybe hard', async () => {
+    setup();
+    const host = await build();
+    host.onParagraphRead(para(0), 5000, 0); await flush();
+    host.onParagraphRead(para(1), 5000, 1); await flush();
+    const p = document.createElement('p'); p.textContent = para(2); document.body.appendChild(p);
+    host.onUnsure(p, 2);
+    host.onParagraphRead(para(2), 5000, 2, { sectionEnd: true }); await flush();
+    expect(queryAlcoia('.sra-q-text')).toBeNull();
+    host.onParagraphRead(para(3), 5000, 3);
+    await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
+  });
+
   it('a very short section is not worth a question', async () => {
     setup();
     const host = await build();
