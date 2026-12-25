@@ -58,6 +58,7 @@ export function createMarginMarks({ createLayer, onOpen, words = {}, explainOnce
       const show = at && !covered(m.el, rect, at.y);
       m.btn.hidden = !show;
       if (show) {
+        m.side = at.side;
         m.btn.style.left = `${at.x}px`;
         m.btn.style.top = `${at.y}px`;
       }
@@ -76,7 +77,7 @@ export function createMarginMarks({ createLayer, onOpen, words = {}, explainOnce
     const y = parseFloat(m.btn.style.top);
     // Out in the margin when there is room for it, so it covers no text; else just under the mark.
     const room = x - 8 - 12;
-    const outside = room >= 170;
+    const outside = m.side === 'left' && room >= 170;
     const w = outside ? Math.min(240, room) : Math.min(260, win.innerWidth - 24);
     bubble.el.style.width = `${w}px`;
     bubble.el.style.left = `${outside ? x - 8 - w : Math.max(12, Math.min(win.innerWidth - w - 12, x))}px`;
