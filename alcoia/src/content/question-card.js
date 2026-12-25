@@ -629,8 +629,9 @@ export function createQuestionCard(deps = {}) {
    *
    * Returns true only if the card actually reached the screen — same
    * contract as show(). */
-  // context.isPrompt: the text is a question to think about ("Before you read on"), so no key words are marked in it and
-  // the reader is not told to check that the passage says the same.
+  // context.isPrompt: the text is a question to think about ("Before you read on"), so no key words are marked in it.
+  // context.write: { onDone(text) } adds an optional box to write in; the words go to the caller only, never to a server.
+  // context.ownWords: the card holds the reader's own words, not a model's, so it carries no AI label.
   function showExplanation(kind, text, context = {}) {
     if (!text || typeof text !== 'string' || !text.trim()) return false;
 
@@ -664,19 +665,24 @@ export function createQuestionCard(deps = {}) {
       <div class="sra-popup-body">
         ${context.startsFrom?.idea ? `<div class="sra-q-about">${esc(L(context.startsFrom.key, { idea: context.startsFrom.idea }))}</div>` : ''}
         ${context.focusSentence ? `<div class="sra-q-about">${esc(L('card.aboutSentence'))}</div>` : ''}
-        <div class="sra-q-explain sra-explain-text" data-ai-generated="true">${context.focusSentence || context.isPrompt ? esc(text) : renderHighlightedExplanation(text, esc)}</div>
+        <div class="sra-q-explain sra-explain-text"${context.ownWords ? '' : ' data-ai-generated="true"'}>${context.focusSentence || context.isPrompt ? esc(text) : renderHighlightedExplanation(text, esc)}</div>
         ${everyday ? `<div class="sra-q-everyday"><div class="sra-q-about">${esc(L('card.everyday'))}</div><div class="sra-q-explain">${esc(everyday)}</div></div>` : ''}
-        <div class="sra-q-about sra-q-check">${esc(L(context.isPrompt ? 'card.byAi' : 'card.checkText'))}</div>
+        ${context.write ? `<div class="sra-q-freetext"><textarea class="sra-q-answer-input" maxlength="${MAX_ANSWER_CHARS}" rows="3" aria-label="${esc(L('card.typeAnswer'))}" placeholder="${esc(L('card.typeAnswer'))}"></textarea></div>` : ''}
+        ${context.ownWords ? '' : `<div class="sra-q-about">${esc(L('card.byAi'))}</div>`}
         ${why.html}
       </div>
       <div class="sra-popup-divider"></div>
       <div class="sra-actions">
         ${helpedMarkup(context, L, esc)}
-        <button class="sra-btn sra-btn-secondary sra-q-skip">${esc(L('card.close'))}</button>
+        <button class="sra-btn sra-btn-secondary sra-q-skip">${esc(L(context.write ? 'pred.readOn' : 'card.close'))}</button>
       </div>`;
 
     why.wire(root);
-    const dismiss = () => ui.closePopup(root, fingerprint);
+    const dismiss = () => {
+      const written = context.write ? root.querySelector('.sra-q-answer-input')?.value.trim() : '';
+      if (written) { try { context.write.onDone(written.slice(0, MAX_ANSWER_CHARS)); } catch (e) { /* the card still closes */ } }
+      ui.closePopup(root, fingerprint);
+    };
     root.querySelector('.sra-close-btn').onclick = dismiss;
     root.querySelector('.sra-q-skip').onclick = dismiss;
     wireHelped(root, context, L, dismiss);

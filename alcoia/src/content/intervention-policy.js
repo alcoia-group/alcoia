@@ -641,6 +641,12 @@ export function createInterventionPolicy(config = {}) {
         }
       }
 
+      // "I'm stuck": a question to someone who just said they do not get it is one more thing they cannot do. They get an
+      // explanation. Only for that self-report; cards alcoia shows on its own, reviews and checks still ask first.
+      if (selfReported && state.substate === 'confusion' && policyAction === POLICY_ACTIONS.RETRIEVE) {
+        policyAction = POLICY_ACTIONS.EXPLAIN;
+      }
+
       // Response table, overload row: a reader who is overloaded (too much at once) does not need a question; they need
       // less to carry. Applies only while the learner's own evidence has not already chosen a response (the estimate
       // above keeps priority), and turns a fresh RETRIEVE into a shorter, plainer EXPLAIN (summarize mode 'simplify').

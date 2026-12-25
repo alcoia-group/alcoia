@@ -349,7 +349,7 @@ describe('keyword highlighting', () => {
  * tone than wrong+low. */
 describe('calibration copy', () => {
   const cases = [
-    { index: 0, level: 'high', expect: /appropriately confident/ },
+    { index: 0, level: 'high', expect: /you were sure/ },
     { index: 0, level: 'low',  expect: /knew more than you thought/ },
     { index: 1, level: 'high', expect: /you were sure/ },
     { index: 1, level: 'low',  expect: /weren't sure/ },
@@ -1033,7 +1033,7 @@ describe('showExplanation() (Learning Intelligence step 24)', () => {
     const ui = fakeUIWithKind();
     const card = createQuestionCard({ ui, esc, responseSignals: createResponseSignals() });
     card.showExplanation('explain', 'A plain explanation.', { startsFrom: { key: 'card.startsFirst', idea: '<b>Price</b>' } });
-    expect(ui.root.querySelector('.sra-q-about').textContent).toBe('Starts with <b>Price</b>, which this part builds on.');
+    expect(ui.root.querySelector('.sra-q-about').textContent).toBe('First, <b>Price</b>.');
   });
 
   it('explain and repair cards show no badge and only a neutral accessible name', () => {
@@ -1198,11 +1198,33 @@ describe('showExplanation() everyday example', () => {
 });
 
 describe('showExplanation() for a question to think about', () => {
-  it('marks no key words and does not ask whether the passage says the same', () => {
+  it('marks no key words and says only that AI wrote it', () => {
     const ui = fakeUIWithKind();
     createQuestionCard({ ui, esc, responseSignals: createResponseSignals() }).showExplanation('explain', 'Before you read on: what do you expect when similar goods are on sale?', { isPrompt: true });
     expect(ui.root.querySelector('.sra-explain-text').children).toHaveLength(0);
-    expect(ui.root.querySelector('.sra-q-check').textContent).toBe('Written by AI and can be wrong.');
+    expect(ui.root.querySelector('.sra-q-about').textContent).toBe('Written by AI');
+    expect(ui.root.querySelector('textarea')).toBeNull();
+  });
+
+  it('gives a box to write in, hands the words back once the reader goes on, and an empty box hands back nothing', () => {
+    for (const [typed, times] of [['  Buyers pick the cheaper one. ', 1], ['   ', 0]]) {
+      const ui = fakeUIWithKind();
+      const onDone = vi.fn();
+      createQuestionCard({ ui, esc, responseSignals: createResponseSignals() }).showExplanation('explain', 'What do you expect?', { isPrompt: true, write: { onDone } });
+      ui.root.querySelector('textarea').value = typed;
+      expect(ui.root.querySelector('.sra-q-skip').textContent).toBe('Read on');
+      ui.root.querySelector('.sra-q-skip').click();
+      expect(onDone).toHaveBeenCalledTimes(times);
+      if (times) expect(onDone).toHaveBeenCalledWith('Buyers pick the cheaper one.');
+    }
+  });
+
+  it('shows the reader their own words as text, without an AI label', () => {
+    const ui = fakeUIWithKind();
+    createQuestionCard({ ui, esc, responseSignals: createResponseSignals() }).showExplanation('explain', 'You expected: “<b>x</b>”.', { isPrompt: true, ownWords: true });
+    expect(ui.root.querySelector('.sra-explain-text').textContent).toContain('<b>x</b>');
+    expect(ui.root.querySelector('[data-ai-generated]')).toBeNull();
+    expect(ui.root.textContent).not.toContain('Written by AI');
   });
 });
 
@@ -1236,7 +1258,7 @@ describe('what made you pick that one: asked only when the reader was sure and w
     expect(m.fetchExplanation.mock.calls[0][1]).toEqual({ style: 'contrast' });
     m = make(); m.missSure(); m.ui.root.querySelector('.sra-q-say-show').click();
     expect(m.onReason).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(m.ui.root.textContent).toContain('Written by AI and can be wrong.'));
+    await vi.waitFor(() => expect(m.ui.root.textContent).toContain('Written by AI'));
   });
 
   it('is not asked when the reader was unsure, guessing, right, or in a quick check', () => {

@@ -59,6 +59,6 @@ export function gradedResultMarkup({ verdict, level, question, esc, lang = 'en',
 export function respondedResultMarkup(lang = 'en') {
   return {
     className: 'sra-q-result sra-q-result-responded',
-    innerHTML: `<strong>${escText(t('res.notGraded', lang))}</strong> ${escText(t('res.pointIsArgue', lang))}`,
+    innerHTML: `<strong>${escText(t('res.notGraded', lang))}</strong>`,
   };
 }

@@ -361,6 +361,7 @@ export async function createHost(deps) {
   let predictionToOffer = () => null;
   const predictionReadUnits = new Set();
   const predictionsShown = new Set();
+  const predictionsWritten = new Map(); // unitId of the paragraph that settles it -> what the reader expected; this tab only
   // Transfer checks the server says are still needed: knowledgeUnitId -> { level, tier, focus }. The server decides
   // WHETHER (a unit explained or repaired whose idea has not yet been shown to carry over) and the tier from its own
   // clock; the page adds the spacing it alone can see (transfer-check.js). transferPreferred: the instructor's focus
@@ -1800,7 +1801,7 @@ export async function createHost(deps) {
     try { ui.showStatusToast(t('help.unavailable', uiLang()), 6000); } catch (e) {}
   }
 
-  async function handleAsk(decision, state, target, paragraphIndex) {
+  async function handleAsk(decision, state, target, paragraphIndex, { bankOnly = false } = {}) {
     const el = target || (currentParagraph?.type === 'dom' ? currentParagraph.data : null);
     const text = el ? (el.innerText || el.textContent || '').trim() : (state.signal?.text || '');
     if (!text) return false;
@@ -1825,12 +1826,21 @@ export async function createHost(deps) {
       // automatically; a higher rung only comes up if this exact paragraph
       // was already tested via a review or the quiz earlier this session.
       // A light check (the learner's own evidence on this concept says a short confirmation is enough) is one easy question.
-      const level = decision.light ? 'recognition' : await pickLevel(identity);
-      const opts = level !== 'recognition' ? { level } : {};
+      const level = decision.light || bankOnly ? 'recognition' : await pickLevel(identity);
+      const opts = { ...(level !== 'recognition' ? { level } : {}), ...(bankOnly ? { bankOnly } : {}) };
 
       const startedAt = Date.now();
       const questions = await withDeadline(fetchQuestions(text, opts), []);
-      if (!questions.length) { helpUnavailable(decision); return false; }
+      if (!questions.length) {
+        // They asked for help and no question could be made: an explanation a person wrote, when there is one.
+        const source = decision.selfReported === true && !bankOnly ? await withDeadline(nextSource(identity.knowledgeUnitId, 'explain'), null) : null;
+        if (source && showSourceCard(source, { anchorRect: el?.getBoundingClientRect?.() ?? null })) {
+          reportIntervention(decision.interventionId, identity.knowledgeUnitId, Number.isInteger(paragraphIndex) ? paragraphIndex : null, 'ask', text, 'explain');
+          return true;
+        }
+        helpUnavailable(decision);
+        return false;
+      }
       if (generationIsStale(el, startedAt)) return false;
       if (!(await goodMoment(el, decision))) return false;
 
@@ -1909,7 +1919,18 @@ export async function createHost(deps) {
    * the full duration of the generation call, released only in `finally`,
    * so a concurrent retrieval/explain/repair/retention generation can never
    * overlap this one. */
+  /* When no explanation can be made (the AI is down or over its limit) the reader gets, in this order: an explanation a
+   * person wrote for this passage (inside makeExplanation), a stored question about it with its stored explanation, which
+   * needs no AI, and only then a line saying help is not available. The last two are for a reader who asked; a card
+   * alcoia would have shown on its own stays silent. */
   async function handleExplainOrRepair(kind, decision, state, target, paragraphIndex, textOverride) {
+    const shown = await makeExplanation(kind, decision, state, target, paragraphIndex, textOverride);
+    if (shown !== 'no_help') return shown;
+    if (decision?.selfReported !== true) return false;
+    return handleAsk(decision, state, target, paragraphIndex, { bankOnly: true });
+  }
+
+  async function makeExplanation(kind, decision, state, target, paragraphIndex, textOverride) {
     const el = textOverride ? null : (target || (currentParagraph?.type === 'dom' ? currentParagraph.data : null));
     const text = textOverride || (el ? (el.innerText || el.textContent || '').trim() : (state.signal?.text || ''));
     if (!text) return false;
@@ -1967,9 +1988,7 @@ export async function createHost(deps) {
       if (helpsSoFar >= 2 && await showPerson()) return true;
       const generated = await withDeadline(fetchSummary(text, mode, '', { paragraphKey: identity.paragraphKey, style, focus: focusSentence, ...(plainness ? { plainness } : {}), ...ideaOpts }), null);
       if (!generated) {
-        if (await showPerson()) return true;
-        helpUnavailable(decision);
-        return false;
+        return (await showPerson()) ? true : 'no_help';
       }
       if (generationIsStale(el, startedAt)) return false;
       // Asked "Did this help?" when there is something to learn or something else to offer. "Not really" brings the
@@ -2323,14 +2342,21 @@ export async function createHost(deps) {
   function probeCovered() { probe.sectionWaiting = false; probe.words = 0; probe.read = []; probe.nextAt = Math.round(PROBE_EVERY_WORDS * (probeProfile()?.cooldownFactor ?? 1)); }
 
   /* "Before you read on" (LearnHarness's predict-then-teach, kept to the reading): once the reader has read every
-   * paragraph a later claim rests on, and before they reach it, one short question asks what they expect. Nothing to
-   * answer, nothing graded, nothing sent: the reading itself is the feedback. Spends the same interruption budget as
+   * paragraph a later claim rests on, and before they reach it, one short question asks what they expect. They can write
+   * it down. Nothing is graded or sent: the words stay in this tab, and come back once, after the paragraph that settles
+   * it, for the reader to compare. Spends the same interruption budget as
    * every content-triggered card (evaluateContentTrigger), never over an open question card, never while snoozed. */
   async function checkPrediction(text) {
     if (!predictions.length || !text) return;
     const unitId = computeIdentity(text).knowledgeUnitId;
     if (!unitId) return;
     predictionReadUnits.add(unitId);
+    for (const [settledBy, written] of predictionsWritten) {
+      if (!predictionReadUnits.has(settledBy) || ui.hasVisibleQuestionCard() || !s().assistantEnabled || s().showInterventions === false || await snoozeControl.isActive()) continue;
+      predictionsWritten.delete(settledBy);
+      questionCard.showExplanation('explain', t('pred.settled', uiLang(), { text: written }), { paragraphKey: `pred-end:${settledBy}`, isPrompt: true, ownWords: true });
+      return;
+    }
     const p = predictionToOffer(predictions, { justRead: unitId, readUnits: predictionReadUnits, shown: predictionsShown });
     if (!p) return;
     if (!s().assistantEnabled || s().showInterventions === false || !orchestratorRef?.interventionPolicy) return;
@@ -2340,7 +2366,10 @@ export async function createHost(deps) {
     if (!decision.allow) return;
     predictionsShown.add(p.unitId);
     const lead = t('pred.before', uiLang());
-    const shown = questionCard.showExplanation('explain', `${lead} ${p.prompt}`, { paragraphKey: `pred:${p.unitId}`, isPrompt: true });
+    const shown = questionCard.showExplanation('explain', `${lead} ${p.prompt}`, {
+      paragraphKey: `pred:${p.unitId}`, isPrompt: true,
+      write: { onDone: (written) => predictionsWritten.set(p.unitId, written) },
+    });
     if (shown) orchestratorRef.interventionPolicy.record(decision);
   }
 
