@@ -97,6 +97,15 @@ function wireHelped(root, context, L, dismiss) {
     try { next = context.onFeedback(helped); } catch (e) { /* feedback is optional */ }
     // The caller may have something better to offer: this card makes room for it.
     if (typeof next === 'function') { dismiss(); next(); return; }
+    // Still being written: this card stays, and says so, until the next one is there.
+    if (next?.later) {
+      box.textContent = L('card.anotherWay');
+      Promise.resolve().then(next.later).catch(() => false).then((shown) => {
+        if (shown === false) box.textContent = L('card.noOtherWay');
+        else dismiss();
+      });
+      return;
+    }
     box.textContent = L('card.thanks');
   };
   root.querySelector('.sra-q-helped-yes').onclick = () => answer(true);

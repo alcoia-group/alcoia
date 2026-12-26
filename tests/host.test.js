@@ -1177,7 +1177,7 @@ describe('outcome reporting to the server (item S6/E4 follow-up)', () => {
     const asked = [];
     chrome.runtime.sendMessage = vi.fn((msg, cb) => globalThis.__sendMessageImpl(msg, cb));
     globalThis.__sendMessageImpl = (msg, cb) => {
-      if (msg?.payload?.body) asked.push(msg.payload.body);
+      if (msg?.body) asked.push(msg.body);
       cb({ ok: true, data: { questions: [
         { id: '11111111-1111-4111-8111-111111111111', q: 'First?', options: ['a1', 'a2', 'a3', 'a4'], answerIndex: 0, explanation: 'e', span: 'variety span one' },
         { id: '22222222-2222-4222-8222-222222222222', q: 'Second?', options: ['b1', 'b2', 'b3', 'b4'], answerIndex: 2, explanation: 'e', span: 'variety span two' },
@@ -1187,8 +1187,7 @@ describe('outcome reporting to the server (item S6/E4 follow-up)', () => {
     const { host } = await createHost(assignmentDeps({ random: () => 0.99 }));
     document.body.innerHTML = '<p id="t">A paragraph with enough text in it to pass the length floor fetchQuestions enforces before it will even try to generate a question about it at all.</p>';
     expect(await host.onIntervention({ action: 'ask', evidence: ['because'] }, {}, document.getElementById('t'), 3)).toBe(true);
-    const req = asked.map((b) => (typeof b === 'string' ? JSON.parse(b) : b)).find((b) => b && 'count' in b);
-    if (req) expect(req.count).toBe(3);
+    expect(asked.find((b) => b && 'count' in b).count).toBe(3);
     expect(queryAlcoia('.sra-q-text, .sra-q-question')?.textContent ?? document.body.textContent).toBeTruthy();
     const options = [...document.querySelectorAll('*')].flatMap((n) => (n.shadowRoot ? [...n.shadowRoot.querySelectorAll('.sra-q-option')] : []));
     const labels = options.map((o) => o.textContent.trim());
@@ -1202,6 +1201,20 @@ describe('outcome reporting to the server (item S6/E4 follow-up)', () => {
     expect(out.question_id).toBe('22222222-2222-4222-8222-222222222222'); // the server's own id: its column is a uuid and refuses anything else
     expect(out.correct).toBe(true);
     expect(out.selected_answer).toBe(2); // the original position of b3, whatever position it was shown at
+
+    // The same paragraph again, even after the page is opened afresh: the one already asked is named to the server and
+    // never shown, and when both have been asked there is no card.
+    const FIRST = '11111111-1111-4111-8111-111111111111';
+    const again = async (extra = {}) => {
+      document.querySelectorAll('[data-alcoia-host]').forEach((h) => h.remove());
+      asked.length = 0;
+      const next = await createHost(assignmentDeps({ random: () => 0.99, ...extra }));
+      const shown = await next.host.onIntervention({ action: 'ask', evidence: ['because'] }, {}, document.getElementById('t'), 3);
+      return { shown, seen: asked.find((b) => b && 'count' in b)?.seen, text: queryAlcoia('.sra-q-text')?.textContent };
+    };
+    expect(await again({ askedElsewhere: () => [FIRST] })).toMatchObject({ shown: false, seen: [FIRST, out.question_id] });
+    expect(await again()).toMatchObject({ shown: true, seen: [out.question_id], text: 'First?' });
+    expect(await again()).toMatchObject({ shown: false, seen: [out.question_id, FIRST] });
   });
 
   it('shuffled options keep their own misunderstanding label: the label sent is the one for the option the student chose', async () => {
@@ -4354,7 +4367,7 @@ describe('ways of explaining adapt to this learner', () => {
     stopAdaptationSync();
   });
 
-  it('steps in when no explanation could be made, and changes nothing when the instructor added none', async () => {
+  it('steps in when no explanation could be made, and is not needed when the instructor added none', async () => {
     setup(null, [], [PERSON], null);
     let h = await createHost(deps());
     expect(await help(h.host, 1)).toBe(true);
@@ -4364,8 +4377,29 @@ describe('ways of explaining adapt to this learner', () => {
     setup(null);
     h = await createHost(deps());
     await help(h.host, 1);
-    expect(queryAlcoia('.sra-q-helped')).toBeNull();
+    expect(queryAlcoia('.sra-source-body')).toBeNull();
+    expect(queryAlcoia('.sra-q-helped')).not.toBeNull(); // alcoia can still explain it another way
     h.stopAdaptationSync();
+  });
+
+  it('"Not really" brings another way of explaining: a new layout, plainer words, and no more than three in all', async () => {
+    const { summarize } = setup(null);
+    const before = globalThis.__sendMessageImpl;
+    let n = 0;
+    globalThis.__sendMessageImpl = (msg, cb) => before(msg, (r) => cb(msg.url?.includes('/api/summarize') ? { ok: true, data: { summary: `Way number ${(n += 1)} of putting it.` } } : r));
+    const { host, stopAdaptationSync } = await createHost(deps());
+    await help(host, 1);
+    queryAlcoia('.sra-q-helped-no').click();
+    expect(queryAlcoia('.sra-q-helped').textContent).toBe('Trying another way…'); // the card stays until the next is there
+    await vi.waitFor(() => expect(queryAllAlcoia('.sra-explain-text').map((e) => e.textContent)).toEqual(['Way number 2 of putting it.']));
+    queryAlcoia('.sra-q-helped-no').click();
+    await vi.waitFor(() => expect(queryAllAlcoia('.sra-explain-text').map((e) => e.textContent)).toEqual(['Way number 3 of putting it.']));
+    expect(summarize.map((b) => b.plainness)).toEqual([undefined, 'plain', 'basic']);
+    expect(new Set(summarize.map((b) => b.style)).size).toBe(3);
+    queryAlcoia('.sra-q-helped-no')?.click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(summarize).toHaveLength(3);
+    stopAdaptationSync();
   });
 
   it('"Before you read on": what the reader writes comes back once, after the paragraph that settles it, and is never sent', async () => {
@@ -4496,7 +4530,6 @@ describe('ways of explaining adapt to this learner', () => {
     await host.onIntervention({ action: 'ask', policyAction: 'explain', evidence: ['because'], interventionId: 'iv_s3' }, {}, document.getElementById('t'), 2);
     expect(queryAlcoia('.sra-q-helped')).not.toBeNull();
     queryAlcoia('.sra-q-helped-no').click();
-    expect(queryAlcoia('.sra-q-helped').textContent).toContain('Thanks');
     flush();
     await vi.waitFor(() => expect(events(calls).some((e) => e.key === 'explain_more:scenario' && e.notHelped === 1)).toBe(true));
     expect(events(calls).some((e) => e.helped > 0)).toBe(false);
