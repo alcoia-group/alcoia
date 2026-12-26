@@ -1993,7 +1993,10 @@ export async function createHost(deps) {
       const preferStyles = est?.reason === 'said_dont_know' ? ['example_first', 'step_by_step'] : null;
       // Plainer on each later card for the same paragraph: the first card keeps the ordinary everyday-words wording, a
       // second asks for no jargon, a third for the smallest steps. Only the words change, never the facts.
-      const helpsSoFar = [...usedHere].filter((t) => t.startsWith('#')).length;
+      const cardsSoFar = [...usedHere].filter((t) => t.startsWith('#')).length;
+      // After "Not really" every card counts, a connection note too.
+      const waysSoFar = Math.max(cardsSoFar, [...usedHere].filter((t) => !t.startsWith('#')).length);
+      const helpsSoFar = decision?.notHelped ? waysSoFar : cardsSoFar;
       const plainness = mode === 'relate' ? null : helpsSoFar >= 2 ? 'basic' : helpsSoFar === 1 ? 'plain' : null;
       const style = mode === 'relate' ? null : pickExplanationStyle(mode, identity.knowledgeUnitId, identity.paragraphKey, preferStyles);
       // Sometimes one sentence carries the paragraph; then the explanation is about that sentence, which is marked on
@@ -2037,13 +2040,13 @@ export async function createHost(deps) {
       if (!(await goodMoment(el, decision))) return false;
       // Otherwise alcoia explains it again in another way: a layout this paragraph has not had, in plainer words. At most
       // MAX_EXPLANATIONS for one paragraph.
-      const another = helpsSoFar + 1 < MAX_EXPLANATIONS;
+      const another = waysSoFar + 1 < MAX_EXPLANATIONS;
       const onFeedback = !style && !spare && !another ? null : (helped) => {
         if (style) { noteStyleFeedback(mode, style, helped); try { transferTracker?.noteTap(identity.knowledgeUnitId); } catch (e) {} }
         if (helped) return undefined;
         if (spare) return () => showSourceCard(spare, { anchorRect });
         return !another ? undefined : { later: async () => (await makeExplanation(kind, {
-          ...decision, selfReported: true, summaryMode: undefined, evidence: [], interventionId: interventionIdModule.generateInterventionId(),
+          ...decision, selfReported: true, notHelped: true, summaryMode: undefined, evidence: [], interventionId: interventionIdModule.generateInterventionId(),
         }, state, target, paragraphIndex, textOverride)) === true };
       };
 
