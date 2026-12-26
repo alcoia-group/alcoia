@@ -68,4 +68,10 @@ describe('the plant drawings', () => {
     expect(plantDrawing('9"><script>', 60)).toBe(all[0]);
     expect(plantDrawing(12, 60)).toBe(all[5]);
   });
+  it('a bed of small plants is drawn closer, and one tall plant brings back the full height for all of them', () => {
+    const box = (s) => s.match(/viewBox="([^"]+)"/)[1];
+    expect(box(plantDrawing(1, 60, 2))).toBe(box(plantDrawing(2, 60, 2)));
+    expect(box(plantDrawing(2, 60, 2))).toBe('12 45 36 45');
+    expect(box(plantDrawing(2, 60, 5))).toBe(box(plantDrawing(5, 60, 5)));
+  });
 });

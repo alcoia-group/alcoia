@@ -47,8 +47,14 @@ const DRAW = [
     + flower(17, 35, 4.6) + flower(30, 27, 5) + flower(43, 24, 4.6) + flower(41, 38, 4.4) + flower(27, 42, 4),
 ];
 
-/* An SVG string, the bottom of the picture being the ground. height in pixels; the width follows (60 x 90). */
-export function plantDrawing(stage, height = 90) {
-  const i = Math.max(0, Math.min(5, Number(stage) || 0));
-  return `<svg class="plant-drawing" viewBox="0 0 60 90" width="${n(height * 2 / 3)}" height="${height}" aria-hidden="true" focusable="false">${DRAW[i]()}</svg>`;
+/* An SVG string, the bottom of the picture being the ground. height in pixels. `tallest` is the tallest plant standing on the
+ * same bed: while everything is still small the picture moves closer, so sprouts are not specks under an empty sky, and
+ * plants on one bed always keep their heights beside each other. */
+const ROOM = [45, 45, 45, 56, 90, 90];
+const clamp = (v, fallback) => Math.max(0, Math.min(5, Number(v) || fallback));
+export function plantDrawing(stage, height = 90, tallest = 5) {
+  const i = clamp(stage, 0);
+  const room = ROOM[Math.max(i, clamp(tallest, 0))];
+  const wide = room === 90 ? 60 : 36; // small plants are narrow too
+  return `<svg class="plant-drawing" viewBox="${(60 - wide) / 2} ${90 - room} ${wide} ${room}" width="${n(height * wide / room)}" height="${height}" aria-hidden="true" focusable="false">${DRAW[i]()}</svg>`;
 }

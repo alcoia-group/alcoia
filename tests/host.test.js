@@ -1754,6 +1754,21 @@ describe('retention scheduling (intelligence-architecture audit, step 7)', () =>
     expect(outcomeBody.knowledge_unit_id).toBe(knowledgeUnitId);
   });
 
+  it('a review that was being made when the reader reached the end of the page does not land on top of it', async () => {
+    const text = 'A due paragraph, long enough to clear fetchQuestions\' own 120-character floor, read just before the end of the page came up.';
+    const knowledgeUnitId = await realKnowledgeUnitId(text);
+    stubQuestions();
+    const calls = [];
+    mockProxyFetch(proxyFetchImpl(calls, [{ knowledgeUnitId, retentionStage: 2, nextRetrievalAt: new Date(Date.now() - 1000).toISOString() }]));
+    const { host, setOrchestrator } = await createHost(assignmentDeps({ readerBusy: () => true }));
+    const { createInterventionPolicy } = await import('../alcoia/src/content/intervention-policy.js');
+    setOrchestrator({ interventionPolicy: createInterventionPolicy({}) });
+    host.onParagraphRead(text, 5000, 3);
+    await new Promise((r) => { setTimeout(r, 60); });
+    expect(queryAlcoia('.sra-q-text')).toBeNull();
+    expect(calls.some((c) => c.url.endsWith('/interventions'))).toBe(false);
+  });
+
   /* Step 29 (student intervention experience audit): before this item, a
    * retention item rendered through the exact same questionCard.show() call
    * an ordinary fresh retrieval question does, with the identical hardcoded
