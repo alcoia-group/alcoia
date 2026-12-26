@@ -31,7 +31,6 @@
 
 import { t, uiLang, isRtl } from '../shared/i18n.js';
 import { growthLine, plantOf } from '../shared/plants.js';
-import { plantDrawing } from '../shared/plant-drawing.js';
 import { contextLineFor } from '../shared/context-line.js';
 import { whyFor } from '../shared/why-this.js';
 import { holdClassOf } from '../shared/hold-class.js';
@@ -152,7 +151,7 @@ export async function createHost(deps) {
       if (!r.growth || r.growth.stage === r.growth.from) return; // the dated line already says it went well
     }
     const line = growthLine(r.growth, t, lang);
-    if (line) ui.addNoteToQuestionCard(line, { icon, drawing: r.growth.stage > 0 ? plantDrawing(r.growth.stage, 64, r.growth.stage) : null });
+    if (line) ui.addNoteToQuestionCard(line, { icon });
     if (r.growth) { try { onGrowth?.(r.growth); } catch (e) { /* an extra */ } }
   }
   // The parts this reader leaves without settling them, shown once at the end of the reading (shared/left-open.js).

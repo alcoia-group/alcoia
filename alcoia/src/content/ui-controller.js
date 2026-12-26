@@ -855,25 +855,13 @@ export function createUIController(deps = {}) {
   }
 
   /* A plain line under the open question card (the then-and-now note). Quiet: serif, muted, no motion. */
-  // drawing: an SVG string from shared/plant-drawing.js (our own, never from a server); it grows into place once.
-  function addNoteToQuestionCard(text, { icon = null, drawing = null } = {}) {
+  function addNoteToQuestionCard(text, { icon = null } = {}) {
     for (const { el, kind } of openPopups.values()) {
       if ((kind !== 'question' && kind !== 'answered') || !el?.isConnected) continue;
       const p = document.createElement('p');
       p.className = 'sra-then-now';
       p.style.cssText = 'margin:10px 0 0;font:14px/1.45 var(--alc-ui,sans-serif);color:inherit;opacity:.8';
-      if (drawing) {
-        const pic = document.createElement('span');
-        pic.style.cssText = 'flex:none;line-height:0;transform-origin:50% 100%';
-        pic.innerHTML = drawing;
-        p.style.cssText += ';display:flex;gap:12px;align-items:flex-end;opacity:1';
-        const words = Object.assign(document.createElement('span'), { textContent: text });
-        words.style.paddingBottom = '4px';
-        p.append(pic, words);
-        try {
-          if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) pic.animate?.([{ transform: 'scale(.55)' }, { transform: 'scale(1)' }], { duration: 700, easing: 'cubic-bezier(.2,.9,.3,1.1)' });
-        } catch (e) { /* still drawn */ }
-      } else if (icon) {
+      if (icon) {
         const NS = 'http://www.w3.org/2000/svg';
         const svg = document.createElementNS(NS, 'svg');
         for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: 22, height: 22, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);

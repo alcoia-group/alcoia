@@ -1,5 +1,5 @@
-/* plant-drawing.js: the drawings of the five plants, at their real heights, for the bed of ideas (workspace) and the line
- * under an answered card. Drawn here by hand, no library and no file to load. The small line icons in plants.js stay for
+/* plant-drawing.js: the drawings of the five plants, at their real heights, for the bed of ideas (workspace) above and
+ * below a reading. Drawn here by hand, no library and no file to load. The small line icons in plants.js stay for
  * places with no room. Always beside the idea's name and the plant's name: a drawing is never the only sign. */
 const C = { stem: '#2F6B50', dark: '#1F5A47', mid: '#3E8A68', pale: '#86B79A', wood: '#7A5C46', bark: '#5E4634', seed: '#9A7650', seedLight: '#C6A27A', lilac: '#8E6BBF', lilacPale: '#C9B3E6' };
 const n = (v) => Math.round(v * 10) / 10;

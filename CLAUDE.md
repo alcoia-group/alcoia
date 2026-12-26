@@ -120,7 +120,7 @@ Eight stand-in students read one text through the workspace. What they did chang
 - **Slow reading shows from the first paragraphs** (`comprehension-monitor.js`, `EARLY_SLOW_*`), on a weak basis: it leaves a mark, it does not open a card. Time spent on a card, on the page's own questions or outside the text is taken off the paragraph (`notReading`).
 - **An answered card left open no longer blocks everything after it** (`markAnswered`, 20 s). Two cards could arrive together (a prediction and a quick check); not any more. `readerBusy` lets the page say "not now" (its own questions, the end of the reading).
 - **Quick checks ask about common wrong beliefs first** (`held` on a stored question, set by the server): the run looks at up to three more stored questions than it shows. Asking what a reader already had right taught them nothing.
-- The plant under an answered card is a drawing (`shared/plant-drawing.js`), and the "Stuck here? Click for help." note now gives help when clicked.
+- The plant under an answered card is the small line icon (`shared/plants.js`); the drawings are only for above and below a reading, in the workspace (owner). The "Stuck here? Click for help." note now gives help when clicked.
 Thresholds are first guesses. Seen in Chromium through the workspace; not in the extension on a real page.
 Second round, same day, after a second group of readers:
 - **"Not convinced"** is a fourth answer beside "I'm stuck", "Too much" and "Lost focus" (`reportSelfStateAt(node, subtype, words)`). It explains the sentence the reader pointed at from what the passage gives as its reason, or says plainly that it gives none (server flag `doubted`). Help on selected words is about those words, in plain words from the first card.
