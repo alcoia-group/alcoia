@@ -29,7 +29,7 @@ describe('confidence step', () => {
     ui.root.querySelector('.sra-q-option[data-index="0"]').click();
     ui.root.querySelector('.sra-q-conf-btn[data-conf="guess"]').click();
     expect(onAnswered.mock.calls[0][0]).toMatchObject({ correct: true, confidence: 'guess' });
-    expect(ui.root.querySelector('.sra-q-result').textContent).toContain('guessing');
+    expect(ui.root.querySelector('.sra-q-result').textContent).toContain('a guess');
   });
 });
 

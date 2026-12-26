@@ -12,7 +12,7 @@ import { t } from '../shared/i18n.js';
 
 export const CALIBRATION_COPY = Object.freeze({
   correct: {
-    high: 'Correct, and appropriately confident.',
+    high: 'Correct, and you were sure.',
     low:  'Correct. You knew more than you thought.',
   },
   incorrect: {

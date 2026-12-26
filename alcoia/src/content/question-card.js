@@ -46,7 +46,7 @@
 
 import { calibratedLine } from './calibration-copy.js';
 import { SNOOZE_OPTIONS } from './snooze.js';
-import { renderHighlightedExplanation } from './keyword-highlight.js';
+import { renderHighlightedExplanation, cuesOf } from './keyword-highlight.js';
 import { gradedResultMarkup, respondedResultMarkup } from './graded-result.js';
 import { t, uiLang, isRtl } from '../shared/i18n.js';
 
@@ -103,6 +103,25 @@ function wireHelped(root, context, L, dismiss) {
   root.querySelector('.sra-q-helped-no').onclick = () => answer(false);
 }
 
+/* "You expected: ... Do you still think so?" Either answer brings the reading's own sentence, for the reader to compare.
+ * There is no verdict, and neither the answer nor the words are kept or sent. */
+function wireStillThink(root, says, L, esc, dismiss) {
+  for (const btn of root.querySelectorAll('.sra-q-still')) {
+    btn.onclick = () => {
+      if (!says) { dismiss(); return; }
+      const note = document.createElement('div');
+      note.className = 'sra-q-says';
+      note.innerHTML = `${esc(L('res.passageSays'))}<div class="sra-q-span">“${esc(says)}”</div>`;
+      root.querySelector('.sra-popup-body').appendChild(note);
+      const actions = root.querySelector('.sra-actions');
+      actions.innerHTML = `<button class="sra-btn sra-btn-secondary sra-q-skip">${esc(L('card.close'))}</button>`;
+      const close = actions.querySelector('.sra-q-skip');
+      close.onclick = dismiss;
+      close.focus?.({ preventScroll: true });
+    };
+  }
+}
+
 /* "What made you pick that one?": asked only when the reader was SURE and wrong, before the right answer is shown. Three
  * taps, or "Just show me". The tap decides what comes next, so it costs no extra model call and often saves one:
  *   mixed    I mixed up two ideas       -> the explanation that sets the two side by side
@@ -132,6 +151,19 @@ function askWhy(root, question, chosen, confidence, esc, lang, onDone) {
 
 /* Wrong answers are not scolded. The reader gets the correct option marked,
  * the sentence it came from, and an offer of a fuller explanation. */
+// The id the answer is reported under: the one the server gave the question. The server's column is a uuid and refuses
+// anything else, so a made-up label here (this used to be the first words of the cited sentence) loses every answer.
+// A question with no id of its own is given one, kept on the object so a second look at it is the same question.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function questionIdOf(question) {
+  if (!question) return null;
+  if (!UUID.test(String(question.id ?? ''))) {
+    const r = () => Math.floor((1 + Math.random()) * 0x10000).toString(16).slice(1);
+    question.id = globalThis.crypto?.randomUUID?.() ?? `${r()}${r()}-${r()}-4${r().slice(1)}-a${r().slice(1)}-${r()}${r()}${r()}`;
+  }
+  return question.id;
+}
+
 export function createQuestionCard(deps = {}) {
   // "What made you pick that one?" is for a wrong answer the reader was sure of, at most twice a page, and not again once
   // they have passed it by twice in a row.
@@ -222,12 +254,8 @@ export function createQuestionCard(deps = {}) {
     // original single-slot behaviour in that case, unchanged.
     const interventionId = typeof context.interventionId === 'string' && context.interventionId ? context.interventionId : null;
 
-    // Item S6/E4 follow-up: reuses this SAME popup-dedup fingerprint as
-    // the outcome-reporting question_id, rather than inventing a second
-    // identity for the same question — there is no question id anywhere
-    // else in this system (questions are generated on the fly, never
-    // persisted server-side). See response-signals.js's own header.
-    responseSignals.present(question, { ...context, questionId: fingerprint });
+    // Reported under the question's own id (questionIdOf), never the popup's fingerprint.
+    responseSignals.present(question, { ...context, questionId: questionIdOf(question) });
 
     // Kept on the card so a pinned question nobody has answered yet can be shown again at the next read of this document
     // (ui-controller.js, pinned-cards.js). Cleared when the question is answered.
@@ -620,6 +648,9 @@ export function createQuestionCard(deps = {}) {
    *
    * Returns true only if the card actually reached the screen — same
    * contract as show(). */
+  // context.isPrompt: the text is a question to think about ("Before you read on"), so no key words are marked in it.
+  // context.write: { onDone(text) } adds an optional box to write in; the words go to the caller only, never to a server.
+  // context.ownWords: the card holds the reader's own words, not a model's, so it carries no AI label.
   function showExplanation(kind, text, context = {}) {
     if (!text || typeof text !== 'string' || !text.trim()) return false;
 
@@ -627,6 +658,7 @@ export function createQuestionCard(deps = {}) {
     // An everyday example (server layout 'connection') comes after a fixed English marker; it is shown apart, under its
     // own label, so the reader can tell the reading's claim from the bridge to it.
     const EVERYDAY = '\n\nAn everyday example, not from your reading:';
+    const { cues } = cuesOf(text); // looked up before the example is cut off
     const cut = text.indexOf(EVERYDAY);
     const everyday = cut >= 0 ? text.slice(cut + EVERYDAY.length).trim() : '';
     if (cut >= 0) text = text.slice(0, cut).trim();
@@ -653,21 +685,29 @@ export function createQuestionCard(deps = {}) {
       <div class="sra-popup-body">
         ${context.startsFrom?.idea ? `<div class="sra-q-about">${esc(L(context.startsFrom.key, { idea: context.startsFrom.idea }))}</div>` : ''}
         ${context.focusSentence ? `<div class="sra-q-about">${esc(L('card.aboutSentence'))}</div>` : ''}
-        <div class="sra-q-explain sra-explain-text" data-ai-generated="true">${context.focusSentence ? esc(text) : renderHighlightedExplanation(text, esc)}</div>
+        <div class="sra-q-explain sra-explain-text"${context.ownWords ? '' : ' data-ai-generated="true"'}>${context.isPrompt ? esc(text) : renderHighlightedExplanation(text, esc, cues)}</div>
         ${everyday ? `<div class="sra-q-everyday"><div class="sra-q-about">${esc(L('card.everyday'))}</div><div class="sra-q-explain">${esc(everyday)}</div></div>` : ''}
-        <div class="sra-q-about sra-q-check">${esc(L('card.checkText'))}</div>
+        ${context.ownWords ? '' : `<div class="sra-q-about">${esc(L('card.byAi'))}</div>`}
+        ${context.write ? `<div class="sra-q-freetext"><textarea class="sra-q-answer-input" maxlength="${MAX_ANSWER_CHARS}" rows="3" aria-label="${esc(L('card.typeAnswer'))}" placeholder="${esc(L('card.typeAnswer'))}"></textarea></div>` : ''}
         ${why.html}
       </div>
       <div class="sra-popup-divider"></div>
       <div class="sra-actions">
         ${helpedMarkup(context, L, esc)}
-        <button class="sra-btn sra-btn-secondary sra-q-skip">${esc(L('card.close'))}</button>
+        ${context.stillThink
+    ? `<button class="sra-btn sra-btn-secondary sra-q-still">${esc(L('card.yes'))}</button><button class="sra-btn sra-btn-secondary sra-q-still">${esc(L('pred.changed'))}</button>`
+    : `<button class="sra-btn sra-btn-secondary sra-q-skip">${esc(L(context.write ? 'pred.readOn' : 'card.close'))}</button>`}
       </div>`;
 
     why.wire(root);
-    const dismiss = () => ui.closePopup(root, fingerprint);
+    const dismiss = () => {
+      const written = context.write ? root.querySelector('.sra-q-answer-input')?.value.trim() : '';
+      if (written) { try { context.write.onDone(written.slice(0, MAX_ANSWER_CHARS)); } catch (e) { /* the card still closes */ } }
+      ui.closePopup(root, fingerprint);
+    };
     root.querySelector('.sra-close-btn').onclick = dismiss;
-    root.querySelector('.sra-q-skip').onclick = dismiss;
+    if (context.stillThink) wireStillThink(root, context.stillThink.says, L, esc, dismiss);
+    else root.querySelector('.sra-q-skip').onclick = dismiss;
     wireHelped(root, context, L, dismiss);
 
     ui.showPopup(root, context.anchorRect || null);
@@ -740,11 +780,8 @@ export function createQuestionCard(deps = {}) {
  * answer — and is never the default, regardless of confidence either.
  *
  * The explanation text (not the question, not the options, not the quoted
- * span — that is the passage itself) gets 2-4 load-bearing terms
- * highlighted, sage, the same as everywhere else the system marks its own
- * emphasis. See keyword-highlight.js for why this never runs on the
- * correct-answer branch: it is only ever called from the `!correct` half
- * below. */
+ * span — that is the passage itself) has its memory cues marked, never on
+ * the correct-answer branch. See keyword-highlight.js. */
 function revealAnswer(root, question, chosen, confidence, esc, lang = 'en') {
   for (const btn of root.querySelectorAll('.sra-q-option')) {
     const i = Number(btn.dataset.index);
@@ -766,7 +803,7 @@ function revealAnswer(root, question, chosen, confidence, esc, lang = 'en') {
   note.className = correct ? 'sra-q-result sra-q-result-correct' : 'sra-q-result sra-q-result-wrong';
   note.innerHTML = correct
     ? `<span class="sra-q-check" aria-hidden="true">✓</span><strong>${esc(calibrated || t('res.thatsRight', lang))}</strong>`
-    : `<strong>${esc(calibrated || t('res.notQuite', lang))}</strong>${question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc)}` : ''}
+    : `<strong>${esc(calibrated || t('res.notQuite', lang))}</strong>${question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc, question.cues || [])}` : ''}
        ${question.span ? `<div class="sra-q-span">“${esc(question.span)}”</div>` : ''}`;
   body.appendChild(note);
 }

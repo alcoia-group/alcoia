@@ -1,6 +1,6 @@
 /* predictions.js — "before you read on" prompts for one assigned reading.
  *
- *   GET {ASSIGNMENTS_URL}/:assignmentId/predictions -> 200 { predictions: [{ unitId, afterUnitIds, prompt }] }
+ *   GET {ASSIGNMENTS_URL}/:assignmentId/predictions -> 200 { predictions: [{ unitId, afterUnitIds, prompt, says? }] }
  *
  * Built once per document by the server from its document graph (a claim the reading derives later, and the claims it
  * rests on). Document content only: nothing about the reader goes up, nothing is recorded, and the reader's prediction
@@ -17,7 +17,8 @@ export function createPredictionsManager(opts = {}) {
       const data = await resp.json().catch(() => null);
       return (Array.isArray(data?.predictions) ? data.predictions : [])
         .filter((p) => p && typeof p.unitId === 'string' && Array.isArray(p.afterUnitIds) && typeof p.prompt === 'string' && p.prompt.trim())
-        .map((p) => ({ unitId: p.unitId, afterUnitIds: p.afterUnitIds.filter((u) => typeof u === 'string'), prompt: p.prompt.trim().slice(0, 300) }));
+        .map((p) => ({ unitId: p.unitId, afterUnitIds: p.afterUnitIds.filter((u) => typeof u === 'string'), prompt: p.prompt.trim().slice(0, 300),
+          ...(typeof p.says === 'string' && p.says.trim() ? { says: p.says.trim().slice(0, 600) } : {}) }));
     } catch (e) {
       return [];
     }

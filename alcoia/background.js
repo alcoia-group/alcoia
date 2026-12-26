@@ -336,6 +336,20 @@ function normaliseSessionExpiry(raw) {
   return Date.now() + 90 * 24 * 60 * 60 * 1000;
 }
 
+// The two relays below exist to reach Alcoia's own server and nothing else. A web page that broke out of its own process
+// could speak as a content script, and must not be able to use this worker to fetch any address it likes.
+// An unpacked development copy (no update_url) may also talk to a server on the developer's own machine.
+function isBackendUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.origin === new URL(self.ALCOIA_CONFIG.BACKEND_ORIGIN).origin) return true;
+    return u.hostname === 'localhost' && !chrome.runtime.getManifest().update_url;
+  } catch (e) { return false; }
+}
+function isOpenableUrl(url) {
+  return typeof url === 'string' && (/^(https?|file):/i.test(url) || url.startsWith(chrome.runtime.getURL('')));
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || !msg.action) return;
 
@@ -346,7 +360,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.action === 'openTab') {
-    chrome.tabs.create({ url: msg.url });
+    if (isOpenableUrl(msg.url)) chrome.tabs.create({ url: msg.url });
     sendResponse({ status: 'ok' });
     return;
   }
@@ -390,6 +404,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.action === 'summarize' || msg.action === 'apiPost') {
     const url = msg.url || self.ALCOIA_CONFIG.SUMMARIZE_URL;
     if (!msg.token) { sendResponse({ ok: false, error: 'no_install_token' }); return; }
+    if (!isBackendUrl(url)) { sendResponse({ ok: false, error: 'address_not_allowed' }); return; }
     refuseIfSensitive(sender, () => sendResponse({ ok: false, error: 'sensitive_site' }), () => {
       fetch(url, {
         method: 'POST',
@@ -428,6 +443,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // `msg.options` (method, headers, body) is passed to fetch() exactly as
   // the caller built it, via proxy-fetch.js's own fetchImpl adapter.
   if (msg.action === 'proxyFetch') {
+    if (!isBackendUrl(msg.url)) { sendResponse({ ok: false, error: 'address_not_allowed' }); return; }
     refuseIfSensitive(sender, () => sendResponse({ ok: false, error: 'sensitive_site' }), () => {
       fetch(msg.url, msg.options || {})
         .then(async (resp) => {

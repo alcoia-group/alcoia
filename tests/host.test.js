@@ -1179,8 +1179,8 @@ describe('outcome reporting to the server (item S6/E4 follow-up)', () => {
     globalThis.__sendMessageImpl = (msg, cb) => {
       if (msg?.payload?.body) asked.push(msg.payload.body);
       cb({ ok: true, data: { questions: [
-        { id: 'qa', q: 'First?', options: ['a1', 'a2', 'a3', 'a4'], answerIndex: 0, explanation: 'e', span: 'variety span one' },
-        { id: 'qb', q: 'Second?', options: ['b1', 'b2', 'b3', 'b4'], answerIndex: 2, explanation: 'e', span: 'variety span two' },
+        { id: '11111111-1111-4111-8111-111111111111', q: 'First?', options: ['a1', 'a2', 'a3', 'a4'], answerIndex: 0, explanation: 'e', span: 'variety span one' },
+        { id: '22222222-2222-4222-8222-222222222222', q: 'Second?', options: ['b1', 'b2', 'b3', 'b4'], answerIndex: 2, explanation: 'e', span: 'variety span two' },
       ] } });
     };
     mockProxyFetch(fetchImpl);
@@ -1199,7 +1199,7 @@ describe('outcome reporting to the server (item S6/E4 follow-up)', () => {
     queryAlcoia('.sra-q-conf-btn[data-conf="high"]').click();
     await vi.waitFor(() => expect(bodies.some((b) => b.correct != null)).toBe(true));
     const out = bodies.find((b) => b.correct != null);
-    expect(out.question_id).toBe('q-variety span two');
+    expect(out.question_id).toBe('22222222-2222-4222-8222-222222222222'); // the server's own id: its column is a uuid and refuses anything else
     expect(out.correct).toBe(true);
     expect(out.selected_answer).toBe(2); // the original position of b3, whatever position it was shown at
   });
@@ -1223,6 +1223,8 @@ describe('outcome reporting to the server (item S6/E4 follow-up)', () => {
     const out = bodies.find((b) => b.correct === false);
     expect(out.selected_answer).toBe(2);
     expect(out.misconception).toBe('mix-up B');
+    // A question that came without a usable id is given one, or the server would refuse the answer.
+    expect(out.question_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   });
 
   it('an incorrect answer sends correct: false explicitly, not omitted', async () => {
@@ -3344,15 +3346,15 @@ describe('explain / repair generation (Learning Intelligence step 24)', () => {
   describe('key words marked on the page during an explanation', () => {
     const PHOTO = 'Photosynthesis converts light energy into chemical energy, stored as glucose inside the chloroplast of plant cells.';
     const relay = () => {
-      chrome.runtime.sendMessage = vi.fn((msg, cb) => cb({ ok: true, data: { summary: 'Plants turn light energy into chemical energy and keep it as glucose.' } }));
+      chrome.runtime.sendMessage = vi.fn((msg, cb) => cb({ ok: true, data: { summary: 'Plants turn light energy into chemical energy and keep it as glucose.', passageCues: ['into chemical energy'] } }));
     };
-    it('marks the passage words the explanation reuses, on by default', async () => {
+    it('marks the passage phrases that came with the explanation, on by default', async () => {
       relay();
       document.body.innerHTML = `<p id="k">${PHOTO}</p>`;
       const { host } = await createHost(baseDeps());
       expect(await host.onIntervention({ action: 'ask', policyAction: 'explain', evidence: ['because'], interventionId: 'iv_k1' }, {}, document.getElementById('k'), 2)).toBe(true);
       const marks = [...document.querySelectorAll('#k mark.alcoia-key-term')].map((m) => m.textContent.toLowerCase());
-      expect(marks).toContain('chemical energy');
+      expect(marks).toEqual(['into chemical energy']);
       expect(document.getElementById('k').textContent).toBe(PHOTO);
     });
     it('on a long paragraph with a central sentence, explains that sentence, marks it, and marks no words', async () => {
@@ -4300,15 +4302,16 @@ describe('ways of explaining adapt to this learner', () => {
     };
     const known = await run({ heldIdea: 'Buying responds to price.', heldIdeaName: 'Price elasticity' });
     expect(known.body).toMatchObject({ mode: 'explain_more', held: 'Buying responds to price.' });
-    expect(known.line).toBe('Starts from Price elasticity, which you answered well before.');
+    expect(known.line).toBe('Starts from Price elasticity, which you know.');
     const shaky = await run({ prerequisiteIdea: 'Buying responds to price.', prerequisiteIdeaName: 'Price elasticity' });
     expect(shaky.body).toMatchObject({ prerequisite: 'Buying responds to price.' });
-    expect(shaky.line).toBe('Starts with Price elasticity, which this part builds on.');
+    expect(shaky.line).toBe('First, Price elasticity.');
   });
 
   const PERSON = { id: 'src-1', type: 'link', title: 'A clear page', body: 'Read the second section.', url: 'https://example.org/x', sourceName: 'example.org', license: '', checkedOn: '2026-12-20' };
   const help = (host, n, action = 'explain') => host.onIntervention({ action: 'ask', policyAction: action, evidence: ['e'], interventionId: `iv_p${n}` }, {}, document.getElementById('t'), 2);
-  const closeAll = () => document.querySelectorAll('.sra-close-btn').forEach((b) => b.click());
+  // Cards live in shadow roots; the host goes at once instead of after the closing animation.
+  const closeAll = () => document.querySelectorAll('[data-alcoia-host]').forEach((h) => { const b = h.shadowRoot?.querySelector('.sra-close-btn'); if (b) { b.click(); h.remove(); } });
 
   it('a person\'s explanation comes last: two from alcoia first, then the instructor\'s source instead of a third', async () => {
     const { calls, summarize } = setup(null, [], [PERSON]);
@@ -4347,6 +4350,80 @@ describe('ways of explaining adapt to this learner', () => {
     await help(h.host, 1);
     expect(queryAlcoia('.sra-q-helped')).toBeNull();
     h.stopAdaptationSync();
+  });
+
+  it('"Before you read on": what the reader writes comes back once, after the paragraph that settles it, and is never sent', async () => {
+    const { calls } = setup(null);
+    const before = globalThis.__sendMessageImpl;
+    const { computeKnowledgeUnitId } = await import('../alcoia/src/content/signals/knowledge-unit.js');
+    const LATER = 'Buyers with many similar goods in front of them switch to the cheapest one, so a small rise in one price empties that shelf while the others sell out, and the seller learns it quickly.';
+    globalThis.__sendMessageImpl = (msg, cb) => (msg.url?.endsWith('/predictions')
+      ? cb({ ok: true, status: 200, data: { predictions: [{ unitId: computeKnowledgeUnitId(LATER), afterUnitIds: [computeKnowledgeUnitId(PARA)], prompt: 'What do you expect when many similar goods are on sale?', says: 'A small rise in one price empties that shelf.' }] } })
+      : before(msg, cb));
+    const { host, setOrchestrator, stopAdaptationSync } = await createHost(deps());
+    setOrchestrator({ interventionPolicy: (await import('../alcoia/src/content/intervention-policy.js')).createInterventionPolicy({}) });
+    await new Promise((r) => setTimeout(r, 30));
+    host.onParagraphRead(PARA, 5000, 0);
+    await vi.waitFor(() => expect(queryAlcoia('.sra-q-answer-input')).not.toBeNull());
+    expect(queryAlcoia('.sra-explain-text').textContent).toBe('Before you read on: What do you expect when many similar goods are on sale?');
+    queryAlcoia('.sra-q-answer-input').value = 'They buy the cheap one.';
+    queryAlcoia('.sra-q-skip').click();
+    host.onParagraphRead(LATER, 5000, 1);
+    await vi.waitFor(() => expect(queryAlcoia('.sra-explain-text')?.textContent).toBe('You expected: “They buy the cheap one”. Do you still think so?'));
+    // It is a question, so it is answered: yes or not any more, then the reading's own sentence to compare with.
+    expect(queryAlcoia('.sra-q-skip')).toBeNull();
+    const answers = queryAllAlcoia('.sra-q-still');
+    expect([...answers].map((b) => b.textContent)).toEqual(['Yes', 'Not any more']);
+    answers[1].click();
+    expect(queryAlcoia('.sra-q-span').textContent).toBe('“A small rise in one price empties that shelf.”');
+    queryAlcoia('.sra-q-skip').click();
+    await vi.waitFor(() => expect(queryAlcoia('.sra-explain-text')).toBeNull());
+    host.onParagraphRead(LATER, 5000, 1);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(queryAlcoia('.sra-explain-text')).toBeNull();
+    expect(JSON.stringify(calls)).not.toContain('cheap one');
+    stopAdaptationSync();
+  });
+
+  // The AI is down, or over its limit: every model call fails and only stored questions answer.
+  async function whenAiIsDown({ selfReported, action = 'explain', sources = [], stored = true }) {
+    setup(null, [], sources, null);
+    const before = globalThis.__sendMessageImpl;
+    const asked = [];
+    globalThis.__sendMessageImpl = (msg, cb) => {
+      if (!msg.url?.includes('/api/questions')) return before(msg, cb);
+      asked.push(msg.body);
+      return msg.body.bank_only && stored ? before(msg, cb) : cb({ ok: false, status: 503 });
+    };
+    const { host, stopAdaptationSync } = await createHost(deps());
+    const shown = await host.onIntervention({ action: 'ask', policyAction: action, evidence: ['e'], interventionId: 'iv_down', ...(selfReported ? { selfReported: true } : {}) }, {}, document.getElementById('t'), 2);
+    stopAdaptationSync();
+    return { shown, asked };
+  }
+
+  it('AI down, nobody added an explanation: a reader who asked gets a stored question, with no model call', async () => {
+    const { shown, asked } = await whenAiIsDown({ selfReported: true });
+    expect(shown).toBe(true);
+    expect(asked).toHaveLength(1);
+    expect(asked[0].bank_only).toBe(true);
+    expect(queryAlcoia('.sra-q-text').textContent).toBe('Q?');
+  });
+
+  it('AI down: a person\'s explanation comes before the stored question, also when a question was what failed', async () => {
+    for (const action of ['explain', 'retrieve']) {
+      const { shown, asked } = await whenAiIsDown({ selfReported: true, action, sources: [PERSON] });
+      expect(shown).toBe(true);
+      expect(queryAlcoia('.sra-source-body').textContent).toContain('second section');
+      expect(asked.some((b) => b.bank_only)).toBe(false);
+      closeAll();
+    }
+  });
+
+  it('AI down: a card alcoia would have shown on its own stays silent, and so does one with nothing stored', async () => {
+    const own = await whenAiIsDown({ selfReported: false });
+    expect(own).toEqual({ shown: false, asked: [] });
+    expect((await whenAiIsDown({ selfReported: true, stored: false })).shown).toBe(false);
+    expect(queryAlcoia('.sra-q-text')).toBeNull();
   });
 
   it('a second card on the same paragraph is a different style, even for a learner with no profile', async () => {

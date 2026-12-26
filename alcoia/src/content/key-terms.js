@@ -1,22 +1,18 @@
 /* key-terms.js — mark the passage's key words while an explanation is shown
  *
- * When an explain or repair card opens for a paragraph, up to three words or two-word phrases from that
- * paragraph are marked on the page itself. They stay until the reader removes them (hover shows a small x,
- * a click removes that one mark) or reloads the page. Settings > "Mark key words when explaining" turns
- * this off (sra_auto_key_terms, on by default; follows the account as auto_key_terms).
+ * When an explain or repair card opens for a paragraph, one to three short phrases of that paragraph are marked on the
+ * page itself: the ones that would bring the idea back if they were all the reader remembered. They stay until the reader
+ * removes them (hover shows a small x, a click removes that one mark) or reloads the page. Settings > "Mark key words when
+ * explaining" turns this off (sra_auto_key_terms, on by default; follows the account as auto_key_terms).
  *
- * How words are chosen: words the explanation reuses from the paragraph. An explanation is written to carry
- * the paragraph's main idea in plain words, so the paragraph's own terms that it repeats are the ones it
- * leans on. Two-word phrases the explanation repeats come first, then single words, scored by how often the
- * explanation uses them, then by length. This is a heuristic on the two texts, not a claim about which words
- * matter most; when the explanation shares nothing with the paragraph, nothing is marked.
+ * The phrases are picked by the model that writes the explanation, in the same call (keyword-highlight.js); the server
+ * checks that each one is in the paragraph. With none, nothing is marked: counting words only ever found the topic.
  *
  * Only text nodes are touched: each mark wraps the first whole-word match in a <mark>, never inside a link,
  * button, form field, code, or anything editable, so clicking a mark never follows a link. Nothing here is
  * stored or sent anywhere.
  */
 
-const MAX_TERMS = 3;
 const MIN_LEN = 4;
 const MAX_LEN = 40;
 export const STOP = new Set([
@@ -36,36 +32,8 @@ const SKIP = 'a, button, input, textarea, select, code, pre, script, style, [con
 const words = (text) => String(text || '').toLowerCase().match(/[\p{L}\p{N}]+(?:['’][\p{L}]+)?/gu) || [];
 const ok = (w) => w.length >= MIN_LEN && w.length <= MAX_LEN && !STOP.has(w) && !/^\d+$/.test(w);
 
-export function pickKeyTerms(paragraphText, explanationText, max = MAX_TERMS) {
-  const para = words(paragraphText);
-  const expl = words(explanationText);
-  if (!para.length || !expl.length) return [];
-  const paraSet = new Set(para);
-  const paraPairs = new Set();
-  for (let i = 0; i + 1 < para.length; i += 1) paraPairs.add(`${para[i]} ${para[i + 1]}`);
-
-  const score = new Map();
-  const add = (term, by) => score.set(term, (score.get(term) || 0) + by);
-  for (let i = 0; i < expl.length; i += 1) {
-    const w = expl[i];
-    if (ok(w) && paraSet.has(w)) add(w, 1);
-    const next = expl[i + 1];
-    if (next && ok(w) && ok(next) && paraPairs.has(`${w} ${next}`)) add(`${w} ${next}`, 2);
-  }
-  const ranked = [...score.entries()]
-    .map(([term, n]) => ({ term, n: n + (term.includes(' ') ? 1 : 0), len: term.length }))
-    .sort((a, b) => b.n - a.n || b.len - a.len || a.term.localeCompare(b.term));
-
-  const chosen = [];
-  for (const { term } of ranked) {
-    if (chosen.length >= max) break;
-    // A word already inside a chosen phrase (or a phrase containing a chosen word) would mark the same spot twice.
-    if (chosen.some((c) => c.split(' ').includes(term) || term.split(' ').includes(c))) continue;
-    chosen.push(term);
-  }
-  return chosen;
-}
-
+// Languages written without spaces have no word edges to respect.
+const edge = (term, rule) => (/[\u3040-\u30ff\u3400-\u9fff\u0e00-\u0e7f]/.test(term) ? '' : rule);
 function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 function ensureStyle(doc) {
@@ -90,37 +58,58 @@ function unwrap(mark) {
   parent.normalize?.();
 }
 
-// Marks the first whole-word occurrence of each term inside `el`. Returns how many were marked.
-export function markKeyTerms(el, terms, { title = 'Key word from the explanation. Click to remove this mark.' } = {}) {
-  if (!el || !Array.isArray(terms) || !terms.length) return 0;
+// Marks the first match of `re` (flags must include g) in the text of `el`, across inline elements if needed: one <mark>
+// per text piece, removed together. A match touching a link, field, code or an existing mark is passed over, unless
+// `partial`, which leaves only those pieces unmarked. Returns true when something was marked.
+function markMatch(el, re, { className, title, label, partial = false }) {
   const doc = el.ownerDocument;
-  if (!doc?.createTreeWalker) return 0;
-  ensureStyle(doc);
+  const nodes = [];
+  const walker = doc.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
+  let full = '';
+  let node;
+  while ((node = walker.nextNode())) { nodes.push({ node, start: full.length }); full += node.nodeValue; }
+  for (const m of full.matchAll(re)) {
+    const from = m.index;
+    const to = from + m[0].length;
+    const touched = nodes.filter(({ node: n, start }) => start + n.nodeValue.length > from && start < to);
+    const usable = touched.filter(({ node: n }) => !n.parentElement?.closest(SKIP));
+    if (!usable.length || (!partial && usable.length < touched.length)) continue;
+    const group = [];
+    for (const { node: n, start } of usable) {
+      let piece = n;
+      const a = Math.max(0, from - start);
+      const b = Math.min(n.nodeValue.length, to - start);
+      if (a > 0) piece = piece.splitText(a);
+      if (b - a < piece.nodeValue.length) piece.splitText(b - a);
+      if (!piece.nodeValue.trim()) continue;
+      const mark = doc.createElement('mark');
+      mark.className = className;
+      mark.title = title;
+      piece.parentNode.insertBefore(mark, piece);
+      mark.appendChild(piece);
+      group.push(mark);
+    }
+    if (!group.length) continue;
+    group[0].tabIndex = 0;
+    group[0].setAttribute('aria-label', label(m[0]));
+    const removeAll = (e) => { e.preventDefault(); e.stopPropagation(); for (const g of group) unwrap(g); };
+    for (const g of group) {
+      g.addEventListener('click', removeAll);
+      g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Delete') removeAll(e); });
+    }
+    return true;
+  }
+  return false;
+}
+
+// Marks the first occurrence of each phrase inside `el`, as whole words. Returns how many were marked.
+export function markKeyTerms(el, terms, { title = 'Key phrase. Click to remove this mark.' } = {}) {
+  if (!el || !Array.isArray(terms) || !terms.length || !el.ownerDocument?.createTreeWalker) return 0;
+  ensureStyle(el.ownerDocument);
   let marked = 0;
   for (const term of terms) {
-    const re = new RegExp(`(?<![\\p{L}\\p{N}])${term.split(' ').map(escapeRe).join('\\s+')}(?![\\p{L}\\p{N}])`, 'iu');
-    const walker = doc.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */, {
-      acceptNode: (n) => (n.parentElement?.closest(SKIP) ? 2 /* REJECT */ : 1 /* ACCEPT */),
-    });
-    let node;
-    while ((node = walker.nextNode())) {
-      const m = re.exec(node.nodeValue);
-      if (!m) continue;
-      const hit = node.splitText(m.index);
-      hit.splitText(m[0].length);
-      const mark = doc.createElement('mark');
-      mark.className = CLASS;
-      mark.tabIndex = 0;
-      mark.title = title;
-      mark.setAttribute('aria-label', `${m[0]}, key word. Press Enter to remove the mark.`);
-      hit.parentNode.insertBefore(mark, hit);
-      mark.appendChild(hit);
-      const remove = (e) => { e.preventDefault(); e.stopPropagation(); unwrap(mark); };
-      mark.addEventListener('click', remove);
-      mark.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Delete') remove(e); });
-      marked += 1;
-      break;
-    }
+    const re = new RegExp(`${edge(term, '(?<![\\p{L}\\p{N}])')}${term.trim().split(/\s+/).map(escapeRe).join('\\s+')}${edge(term, '(?![\\p{L}\\p{N}])')}`, 'giu');
+    if (markMatch(el, re, { className: CLASS, title, label: (t) => `${t}, key phrase. Press Enter to remove the mark.` })) marked += 1;
   }
   return marked;
 }
@@ -171,50 +160,11 @@ export function centralSentence(paragraphText) {
   return best.s;
 }
 
-// Marks `sentence` inside `el`, across inline elements if needed (one <mark> per text piece, removed together).
-// Pieces inside links and the like are left unmarked. Returns true when something was marked.
+// Marks `sentence` inside `el`. Pieces inside links and the like are left unmarked. Returns true when something was marked.
 export function markSentence(el, sentence, { title = 'The sentence this explanation is about. Click to remove this mark.' } = {}) {
-  if (!el || !sentence) return false;
-  const doc = el.ownerDocument;
-  if (!doc?.createTreeWalker) return false;
-  const nodes = [];
-  const walker = doc.createTreeWalker(el, 4);
-  let full = '';
-  let node;
-  while ((node = walker.nextNode())) { nodes.push({ node, start: full.length }); full += node.nodeValue; }
+  if (!el || !sentence || !el.ownerDocument?.createTreeWalker) return false;
+  ensureStyle(el.ownerDocument);
   // Whitespace may differ between the page and the text that was read: match with flexible spaces.
-  const pattern = new RegExp(sentence.trim().split(/\s+/).map(escapeRe).join('\\s+'), 'u');
-  const m = pattern.exec(full);
-  if (!m) return false;
-  ensureStyle(doc);
-  const from = m.index;
-  const to = m.index + m[0].length;
-  const group = [];
-  for (const { node: n, start } of nodes) {
-    const end = start + n.nodeValue.length;
-    if (end <= from || start >= to) continue;
-    if (n.parentElement?.closest(SKIP)) continue;
-    let piece = n;
-    const a = Math.max(0, from - start);
-    const b = Math.min(n.nodeValue.length, to - start);
-    if (a > 0) piece = piece.splitText(a);
-    if (b - a < piece.nodeValue.length) piece.splitText(b - a);
-    if (!piece.nodeValue.trim()) continue;
-    const mark = doc.createElement('mark');
-    mark.className = `${CLASS} ${CLASS}-sentence`;
-    mark.title = title;
-    piece.parentNode.insertBefore(mark, piece);
-    mark.appendChild(piece);
-    group.push(mark);
-  }
-  if (!group.length) return false;
-  const first = group[0];
-  first.tabIndex = 0;
-  first.setAttribute('aria-label', 'Sentence this explanation is about. Press Enter to remove the mark.');
-  const removeAll = (e) => { e.preventDefault(); e.stopPropagation(); for (const g of group) unwrap(g); };
-  for (const g of group) {
-    g.addEventListener('click', removeAll);
-    g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Delete') removeAll(e); });
-  }
-  return true;
+  const re = new RegExp(sentence.trim().split(/\s+/).map(escapeRe).join('\\s+'), 'gu');
+  return markMatch(el, re, { className: `${CLASS} ${CLASS}-sentence`, title, partial: true, label: () => 'Sentence this explanation is about. Press Enter to remove the mark.' });
 }

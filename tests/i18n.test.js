@@ -89,8 +89,8 @@ describe('which language', () => {
 
 describe('result lines', () => {
   it('translates the calibration and graded lines, and keeps English as the default', () => {
-    expect(calibratedLine(true, 'high')).toBe('Correct, and appropriately confident.');
-    expect(calibratedLine(true, 'high', 'fr')).toBe('Correct, et avec la bonne assurance.');
+    expect(calibratedLine(true, 'high')).toBe('Correct, and you were sure.');
+    expect(calibratedLine(true, 'high', 'fr')).toBe('Correct, et vous étiez sûr(e).');
     expect(calibratedLine(false, null, 'fr')).toBeNull();
     expect(gradedResultMarkup({ verdict: 'correct', level: 'free_recall', question: {}, esc }).innerHTML).toContain('That looks right.');
     expect(gradedResultMarkup({ verdict: 'correct', level: 'free_recall', question: {}, esc, lang: 'fr' }).innerHTML).toContain('Cela semble juste.');
@@ -140,7 +140,7 @@ describe('a question card on a French page', () => {
     expect(root.querySelector('.sra-q-conf-skip').textContent).toBe('Je préfère ne pas répondre');
 
     root.querySelector('[data-conf="high"]').click();
-    expect(root.querySelector('.sra-q-result').textContent).toContain('Correct, et avec la bonne assurance.');
+    expect(root.querySelector('.sra-q-result').textContent).toContain('Correct, et vous étiez sûr(e).');
     expect(root.querySelector('.sra-q-skip').textContent).toBe('Fermer');
   });
 

@@ -1375,6 +1375,15 @@ describe('turning cards away within one reading: fewer cards, then none', () => 
 
 /* A self-report is the reader asking for help: it overrides the limits that keep AUTOMATIC cards from being a nuisance. */
 describe('a self-report overrides the limits on automatic cards', () => {
+  it("\"I'm stuck\" gets an explanation; the same state found by alcoia still gets a question", () => {
+    const p = () => createInterventionPolicy({ now: () => 1_000_000 });
+    expect(p().evaluate(selfReport({ substate: 'confusion' })).policyAction).toBe('explain');
+    expect(p().evaluate({ ...selfReport({ substate: 'confusion' }), isSelfReported: false }).policyAction).toBe('retrieve');
+    expect(p().evaluate(selfReport({ substate: null })).policyAction).toBe('retrieve');
+    const repair = { action: 'intervene', kind: 'repair' };
+    expect(p().evaluate(selfReport({ substate: 'confusion' }), { learnerEstimate: repair }).policyAction).toBe('repair');
+  });
+
   const selfReport = (over = {}) => ({ label: STATES.STRUGGLING, confidence: 1, evidence: [], signal: { text: 'asked for help', type: 'self_report' }, isSelfReported: true, ...over });
 
   it('is answered inside the gap, and does not start a new gap for the next automatic card', () => {

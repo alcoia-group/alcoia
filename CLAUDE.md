@@ -83,3 +83,23 @@ Same day, owner decision: a right answer is green (`--alc-right`) and a wrong on
 
 ## 25 December 2026: an explanation starts from what the reader already knows
 The server's estimates may carry `heldIdea` / `prerequisiteIdea` with a name, and since today the evidence can come from another reading. `handleExplainOrRepair` sends it with the request (it is part of both caches' keys, so it never replaces the ordinary explanation) and the card opens with one line: "Starts from price elasticity, which you answered well before" or "Starts with ..., which this part builds on" (`card.startsKnown`, `card.startsFirst`, 12 languages, not reviewed by native speakers). A paragraph with such an idea gets this instead of the `relate` card. Not checked on a real web page or with a real model.
+
+## 26 December 2026: security pass
+- The background worker's two relays (`proxyFetch`, `summarize`/`apiPost`) reach `BACKEND_ORIGIN` only (and `localhost` in an unpacked copy), and `openTab` opens web, file and extension addresses only. A new relayed address on another host will be refused with `address_not_allowed`.
+- The PDF and PowerPoint viewer pages can be opened by any site with any `src`, so they open only http, https, file and blob addresses and escape error messages before showing them.
+Tests: `tests/background-sensitive.test.js`. Not checked inside a built extension on a real page.
+
+## 26 December 2026: answers are reported under the question's own id
+Every answer given on a card was reported with a made-up `question_id` (`q-` and the first words of the cited sentence). The server's column is a uuid, so it refused every one, silently: no answer from a card had ever reached the class view, learner memory or the plants on a real server. Mocked tests accepted anything. `questionIdOf` (`question-card.js`) now uses the id the server gave the question, and makes one for a question without. Found by running the workspace against a real server and Postgres; run that again after changing what an outcome carries. Also: a prediction prompt (`isPrompt`) marks no key words and does not ask whether the passage says the same.
+
+## 26 December 2026 (later): help first when asked, a box on predictions, shorter words
+- **"I'm stuck" gets an explanation first** (`intervention-policy.js`), a repair when their last answer there was wrong. Cards alcoia shows on its own, reviews and quick checks still ask first. ("Lost focus" only points back to the paragraph, as before.)
+- **When the AI is down** a reader who asked gets, in this order: an explanation a person wrote for the passage, a stored question about it with its stored explanation (`bankOnly`, no model), then one line saying help is not available. A card alcoia would have shown on its own stays silent. No page is looked up automatically: nobody would have checked it.
+- **"Before you read on" has a box** (optional). The words stay in the tab, are never sent or graded, and come back once after the paragraph that settles it ("You expected: ... Do you still think so?").
+- **AI text says "Written by AI" and nothing more.** The line asking the reader to check it against the text is gone from every card; joining a class already says AI can be wrong. Keep the label. Card copy stays to what the reader needs: no reasons, no reassurance. New strings in 12 languages, not reviewed by native speakers.
+
+## 26 December 2026 (evening): memory cues instead of counted words, and a question that can be answered
+- **Marked phrases are picked by the model that writes the explanation**, in the same call (alcoiaServer `src/ai/cues.js`): one to three short phrases that would bring the idea back ("depends on where you start"), never a single word. They arrive beside the text as `cues` (marked on the card), `variantCues` (one list per version) and `passageCues` (marked in the paragraph, checked by the server to be in it); a question carries `cues` for its explanation. `keyword-highlight.js` keeps them by explanation text. **With none, nothing is marked.** Do not bring back word counting: it found "percentage". This replaces what older notes say about how key words are chosen.
+- `markKeyTerms` marks a phrase across bold or italic text; one click removes all of it.
+- "You expected: ... Do you still think so?" has two answers (Yes, Not any more). Either one shows the reading's own sentence (`says` on a prediction), with no verdict; nothing is kept or sent. The new string is in 12 languages, not reviewed by native speakers.
+- Whether the real model picks good phrases is unmeasured.

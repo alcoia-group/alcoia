@@ -1,96 +1,46 @@
-/* keyword-highlight.js — load-bearing terms in a post-failure explanation
+/* keyword-highlight.js: the memory cues of an explanation
  *
- * Only on the failure path: after a wrong answer, on the explanation text
- * itself. Never in the question, never in the options, never in the quoted
- * span (that is the passage, verbatim, and highlighting it would blur the
- * line between "the system's own emphasis" and "words already in the
- * source text") — the project notes' `--alc-sage` is reserved for moments the
- * system itself produced, and a correct answer never reaches this module
- * at all (see item 12: confirmation only, no explanation, no highlighting).
+ * One to three short phrases that would bring the idea back if they were all the reader remembered ("depends on where
+ * you start"), marked inside the explanation text. The model that writes the explanation picks them, in the same call
+ * (alcoiaServer src/ai/cues.js); they arrive beside the clean text. Nothing is guessed here: word counting picks long
+ * or repeated words ("percentage"), which name the topic and carry none of the meaning, so with no cues nothing is
+ * marked.
  *
- * Term selection is a client-side heuristic, not a server field. The
- * question/explanation contract (tests/contract/questions.js) has no
- * "key terms" field, and adding one would be a server change — out of
- * scope here. So this picks candidates itself: the longest, least common
- * words in the explanation, skipping short function words. It is a
- * heuristic, not linguistics — good enough to draw the eye to two or three
- * substantive words, not a claim about which words actually matter most.
- *
- * The regex only matches Latin-ish letters, so a CJK/Thai/etc. explanation
- * naturally yields no candidates and no highlighting — degrading to
- * nothing rather than guessing at word boundaries a naive regex cannot
- * find in an unspaced script (the same invariant-5 instinct as everywhere
- * else in this codebase: no signal beats a wrong one).
- *
- * Highlighting wraps matches in the ALREADY-ESCAPED HTML string — it never
- * interprets anything the model returned as markup. The only tags this
- * file ever introduces are its own literal `<span class="sra-term">`.
+ * Never in the question, the options or the quoted sentence, and never after a right answer (no explanation is shown).
+ * Marks wrap text in the ALREADY-ESCAPED string; the only tag this file introduces is its own <span class="sra-term">.
  */
 
-import { STOP } from './key-terms.js';
+/* fetchSummary hands out plain strings to many callers, so the cues of each explanation are kept beside it here, by its
+ * text. This tab only, capped. */
+const MAX_KEPT = 200;
+const kept = new Map(); // explanation text -> { cues, passageCues }
+const phrases = (list) => (Array.isArray(list) ? list.filter((c) => typeof c === 'string' && c.trim()).map((c) => c.trim()).slice(0, 3) : []);
 
-const MIN_TERMS = 2;
-const MAX_TERMS = 4;
-const MIN_TERM_LENGTH = 4;
-// A short explanation is read whole anyway; marking most of its words adds noise, not emphasis.
-const MIN_WORDS_TO_HIGHLIGHT = 12;
-
-// Common English function words. Deliberately not exhaustive — missing one
-// just means an occasional short connector gets highlighted alongside the
-// real terms, not a wrong highlight.
-const STOPWORDS = new Set([
-  'this', 'that', 'these', 'those', 'with', 'from', 'have', 'has', 'had',
-  'will', 'would', 'could', 'should', 'about', 'into', 'onto', 'over',
-  'under', 'after', 'before', 'while', 'because', 'since', 'than', 'then',
-  'were', 'been', 'being', 'they', 'them', 'their', 'there', 'where',
-  'when', 'what', 'which', 'who', 'whom', 'whose', 'your', 'yours',
-  'also', 'only', 'just', 'more', 'most', 'some', 'such', 'each', 'every',
-  'both', 'either', 'neither', 'itself', 'here', 'like',
-]);
-
-function escapeRegExp(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function rememberCues(text, { cues, passageCues } = {}) {
+  if (typeof text !== 'string' || !text) return;
+  kept.set(text, { cues: phrases(cues), passageCues: phrases(passageCues) });
+  if (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value);
 }
+export const cuesOf = (text) => kept.get(text) ?? { cues: [], passageCues: [] };
 
-/* Returns 2-4 candidate words from `text`, or an empty array if fewer than
- * 2 qualify — a single highlighted word is not "emphasis with signal", per
- * the project notes' own reasoning against highlighting more than four. */
-export function pickLoadBearingTerms(text) {
-  if (!text) return [];
-  const words = text.match(/[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['’][A-Za-zÀ-ÖØ-öø-ÿ]+)?/g) || [];
-  if (words.length < MIN_WORDS_TO_HIGHLIGHT) return [];
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const SPACED = /^[^\u3040-\u30ff\u3400-\u9fff\u0e00-\u0e7f]*$/; // scripts without spaces have no word edges to respect
 
-  const seen = new Map(); // lowercase -> first-seen original casing
-  for (const w of words) {
-    if (w.length < MIN_TERM_LENGTH) continue;
-    const lower = w.toLowerCase();
-    if (STOPWORDS.has(lower) || STOP.has(lower)) continue;
-    if (!seen.has(lower)) seen.set(lower, w);
-  }
-
-  const ranked = [...seen.values()]
-    .sort((a, b) => b.length - a.length)
-    .slice(0, MAX_TERMS);
-
-  return ranked.length >= MIN_TERMS ? ranked : [];
-}
-
-/* `escapedHtml` must already be HTML-escaped (esc(text)) — this only ever
- * wraps whole-word matches in a literal <span>, never parses or trusts
- * anything in the string as markup. */
+/* `escapedHtml` and `terms` must both be HTML-escaped. Each term is marked once, as whole words. */
 export function wrapTerms(escapedHtml, terms) {
-  let result = escapedHtml;
-  for (const term of terms) {
-    const pattern = new RegExp(`\\b(${escapeRegExp(term)})\\b`, 'i');
-    result = result.replace(pattern, '<span class="sra-term">$1</span>');
-  }
-  return result;
+  const list = terms.filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!list.length) return escapedHtml;
+  const one = (t) => { const p = escapeRegExp(t); return SPACED.test(t) ? `(?<![\\p{L}\\p{N}])${p}(?![\\p{L}\\p{N}])` : p; };
+  const done = new Set();
+  return escapedHtml.replace(new RegExp(list.map(one).join('|'), 'giu'), (hit) => {
+    const key = hit.toLowerCase();
+    if (done.has(key)) return hit;
+    done.add(key);
+    return `<span class="sra-term">${hit}</span>`;
+  });
 }
 
-/* The one function callers actually need: escape, pick terms, wrap. Falls
- * back to plain escaped text when fewer than two terms qualify. */
-export function renderHighlightedExplanation(text, esc) {
-  const escaped = esc(text);
-  const terms = pickLoadBearingTerms(text);
-  return terms.length ? wrapTerms(escaped, terms) : escaped;
+/* Escape, then mark the cues: the ones given (a question carries its own), else the ones kept for this text. */
+export function renderHighlightedExplanation(text, esc, cues = null) {
+  return wrapTerms(esc(text), phrases(cues ?? cuesOf(text).cues).map((c) => esc(c)));
 }

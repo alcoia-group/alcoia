@@ -73,7 +73,7 @@ describe('"Why am I seeing this?" on a card', () => {
   it('an explanation card carries it too, and it does not name a card type', () => {
     const { root, card } = setup();
     card.showExplanation('repair', 'A plainer way to see it.', { why: { key: 'why.repair', auto: true } });
-    expect(root.querySelector('.sra-q-why-text').textContent).toMatch(/plainer explanation/);
+    expect(root.querySelector('.sra-q-why-text').textContent).toMatch(/last answer on this idea/);
     expect(root.textContent).not.toMatch(/repair|retention|probe|transfer check/i);
   });
 });
