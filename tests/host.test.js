@@ -3823,6 +3823,25 @@ describe('learner estimates reach the reading decisions (Stage B)', () => {
     expect(host.learnerEstimateFor(document.getElementById('p2'))).toBeNull(); // multiple concepts: no bleed
   });
 
+  it('an answer on one paragraph sets the rung for the next paragraph about the same idea, down as well as up', async () => {
+    vi.stubGlobal('ALCOIA_CONFIG', { SUMMARIZE_URL: 'https://api.test.invalid/api/summarize', TOKEN_URL: 'https://api.test.invalid/api/token', ASSIGNMENTS_URL, QUESTION_LEVELS_SUPPORTED: ['recognition', 'free_recall', 'scenario', 'adversarial'] });
+    const id2 = await unitId(P2);
+    for (const [startLevel, expected] of [['free_recall', 'free_recall'], ['recognition', 'none']]) {
+      document.body.innerHTML = `<p id="p1">${P1}</p><p id="p2">${P2}</p>`;
+      const asked = [];
+      globalThis.__sendMessageImpl = (msg, cb) => { if (msg?.body && 'count' in msg.body) asked.push(msg.body.level ?? 'none'); cb({ ok: true, data: { questions: [{ q: 'Q?', options: ['a', 'b', 'c', 'd'], answerIndex: 0, explanation: 'e', span: 'a real span' }] } }); };
+      server({ estimates: [est(id2, { level: 'progressing', action: 'gather', startLevel: 'scenario' })], outcomeReply: { recorded: true, ideaLevels: [{ knowledgeUnitId: id2, startLevel }] } });
+      const { host } = await createHost(deps());
+      await host.onIntervention({ action: 'ask', evidence: ['because'] }, {}, document.getElementById('p1'), 1);
+      queryAlcoia('.sra-q-option').click();
+      queryAlcoia('[data-conf="high"]').click();
+      await new Promise((r) => setTimeout(r, 30));
+      queryAlcoia('.sra-q-skip').click();
+      await host.onIntervention({ action: 'ask', evidence: ['because'] }, {}, document.getElementById('p2'), 2);
+      expect(asked).toEqual(['none', expected]);
+    }
+  });
+
   it('a paragraph with no answer this session starts the question ladder where the server says the learner already is', async () => {
     vi.stubGlobal('ALCOIA_CONFIG', { SUMMARIZE_URL: 'https://api.test.invalid/api/summarize', TOKEN_URL: 'https://api.test.invalid/api/token', ASSIGNMENTS_URL, QUESTION_LEVELS_SUPPORTED: ['recognition', 'free_recall', 'scenario', 'adversarial'] });
     const asked = [];

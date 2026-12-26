@@ -123,6 +123,14 @@ export async function createHost(deps) {
   // knowledgeUnitId -> { level, confidence, action, kind, reason } as last stated by the server. Read by
   // learnerEstimateFor() below, which orchestrator.js passes to the intervention policy. Never persisted.
   const learnerEstimates = new Map();
+  // The question ladder belongs to the idea: where to start on a paragraph not answered yet, because of what the reader did on
+  // another paragraph about the same idea (server: learnerModel/ideaLevel.js). Can go down as well as up.
+  const ideaStart = new Map();
+  const noteIdeaLevels = (list) => {
+    for (const l of Array.isArray(list) ? list : []) {
+      if (typeof l?.knowledgeUnitId === 'string' && ['recognition', 'free_recall', 'scenario'].includes(l.startLevel)) ideaStart.set(l.knowledgeUnitId, l.startLevel);
+    }
+  };
   const ideaName = (n) => (typeof n === 'string' ? n.trim().slice(0, 80) : '');
   function noteLearnerEstimate(e) {
     if (!e || typeof e.knowledgeUnitId !== 'string' || !e.knowledgeUnitId) return;
@@ -208,6 +216,7 @@ export async function createHost(deps) {
       return outcomesManager.submit(fields)
         .then((r) => {
           if (r && r.learnerEstimate) noteLearnerEstimate(r.learnerEstimate);
+          noteIdeaLevels(r?.ideaLevels);
           try { noteAfterAnswer(r); } catch (e) { /* the note is optional */ }
           return r;
         })
@@ -408,6 +417,8 @@ export async function createHost(deps) {
       const result = await learnerEstimatesManager.getEstimates();
       if (!result.ok) return; // keep whatever we had; never invent an estimate
       learnerEstimates.clear();
+      ideaStart.clear();
+      noteIdeaLevels(result.ideaLevels);
       transferHints.clear();
       transferPreferred = result.transferPreferred === true;
       for (const e of result.estimates) {
@@ -1419,7 +1430,7 @@ export async function createHost(deps) {
     const quizEvidence = await readQuizEvidence(orchestratorRef?.documentKey?.() || null);
     // What the learner has already shown on this paragraph or its concept (server estimate) sets where a paragraph with
     // no answer this session starts, instead of always restarting at recognition.
-    const startLevel = identity?.knowledgeUnitId ? learnerEstimates.get(identity.knowledgeUnitId)?.startLevel ?? null : null;
+    const startLevel = identity?.knowledgeUnitId ? ideaStart.get(identity.knowledgeUnitId) ?? learnerEstimates.get(identity.knowledgeUnitId)?.startLevel ?? null : null;
     let wanted = engineModule.pickLevelForConcept(identity, [...responseSignals.history(), ...quizEvidence], { startLevel });
     // Teaching Intent depth (assigned readings): the instructor can cap the ladder at recall or prefer scenario questions,
     // but never lifts a learner past what their own answers earned (free_recall only becomes scenario).

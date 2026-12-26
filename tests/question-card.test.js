@@ -504,6 +504,24 @@ describe('free-text levels (item 43)', () => {
     }
   });
 
+  it('a typed question can be turned into its choices, and the answer then counts as a pick, not a dismissal', () => {
+    const ui = fakeUI();
+    const onAnswered = vi.fn();
+    const onDismissed = vi.fn();
+    const card = createQuestionCard({ ui, esc, responseSignals: createResponseSignals(), onAnswered, onDismissed });
+    card.show(FREE_RECALL_QUESTION);
+    expect(ui.root.querySelector('.sra-q-choices')).toBeNull(); // nothing to show
+    card.show({ ...QUESTION, level: 'free_recall' }, { interventionId: 'iv_1' });
+    ui.root.querySelector('.sra-q-choices').click();
+    const options = [...ui.root.querySelectorAll('.sra-q-option')];
+    expect(options.length).toBeGreaterThan(2);
+    options[QUESTION.answerIndex].click();
+    ui.root.querySelector('[data-conf="high"]').click();
+    expect(onDismissed).not.toHaveBeenCalled();
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(onAnswered.mock.calls[0][0]).toMatchObject({ level: 'recognition', correct: true, interventionId: 'iv_1' });
+  });
+
   it('recognition (no level, or level "recognition") still renders options, unchanged', () => {
     const ui = fakeUI();
     const card = createQuestionCard({

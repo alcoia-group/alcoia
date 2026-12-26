@@ -203,7 +203,8 @@ export function createOutcomesManager(opts = {}) {
       // The learner's plant for the idea this answer was about (shared/plants.js): which idea, which plant, and before.
       const g = data && data.growth;
       const growth = g && Number.isInteger(g.stage) && g.stage >= 1 && g.stage <= 5 ? { idea: typeof g.idea === 'string' ? g.idea.slice(0, 80) : null, from: Number.isInteger(g.from) ? g.from : 0, stage: g.stage } : null;
-      return { ok: true, ...(growth ? { growth } : {}), ...(learnerEstimate ? { learnerEstimate } : {}), ...(thenAndNow ? { thenAndNow } : {}), ...(transfer ? { transfer } : {}) };
+      const ideaLevels = data && Array.isArray(data.ideaLevels) ? data.ideaLevels : null;
+      return { ok: true, ...(growth ? { growth } : {}), ...(ideaLevels ? { ideaLevels } : {}), ...(learnerEstimate ? { learnerEstimate } : {}), ...(thenAndNow ? { thenAndNow } : {}), ...(transfer ? { transfer } : {}) };
     } catch (e) {
       return { ok: false, error: 'network_error' };
     }

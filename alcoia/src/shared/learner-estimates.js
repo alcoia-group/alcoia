@@ -28,7 +28,7 @@ export function createLearnerEstimatesManager(opts = {}) {
         return { ok: false, error: (data && typeof data.error === 'string' && data.error) || `status_${resp.status}`, estimates: [] };
       }
       const data = await resp.json().catch(() => null);
-      return { ok: true, estimates: data && Array.isArray(data.estimates) ? data.estimates : [], transferPreferred: data?.transferPreferred === true };
+      return { ok: true, estimates: data && Array.isArray(data.estimates) ? data.estimates : [], transferPreferred: data?.transferPreferred === true, ideaLevels: Array.isArray(data?.ideaLevels) ? data.ideaLevels : [] };
     } catch (e) {
       return { ok: false, error: 'network_error', estimates: [] };
     }
