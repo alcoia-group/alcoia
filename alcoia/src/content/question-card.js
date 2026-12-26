@@ -100,7 +100,7 @@ function wireHelped(root, context, L, dismiss) {
     // Still being written: this card stays, and says so, until the next one is there.
     if (next?.later) {
       box.textContent = L('card.anotherWay');
-      Promise.resolve().then(next.later).catch(() => false).then((shown) => {
+      Promise.resolve().then(() => next.later(dismiss)).catch(() => false).then((shown) => {
         if (shown === false) box.textContent = L('card.noOtherWay');
         else dismiss();
       });

@@ -2022,6 +2022,7 @@ export async function createHost(deps) {
         if (!(await goodMoment(el, decision))) return false;
         let rect = null;
         try { if (el) rect = el.getBoundingClientRect(); } catch (e) {}
+        decision.closeThis?.();
         if (!showSourceCard(source, { anchorRect: rect, why: whyFor(kind === 'repair' ? 'repair' : 'explain') })) return false;
         if (el) highlightElement(el, 4000);
         noteHelpUsed(identity.paragraphKey, 'source');
@@ -2045,8 +2046,9 @@ export async function createHost(deps) {
         if (style) { noteStyleFeedback(mode, style, helped); try { transferTracker?.noteTap(identity.knowledgeUnitId); } catch (e) {} }
         if (helped) return undefined;
         if (spare) return () => showSourceCard(spare, { anchorRect });
-        return !another ? undefined : { later: async () => (await makeExplanation(kind, {
-          ...decision, selfReported: true, notHelped: true, summaryMode: undefined, evidence: [], interventionId: interventionIdModule.generateInterventionId(),
+        return !another ? undefined : { later: async (closeThis) => (await makeExplanation(kind, {
+          ...decision, closeThis, // the next card takes this one's place
+          selfReported: true, notHelped: true, summaryMode: undefined, evidence: [], interventionId: interventionIdModule.generateInterventionId(),
         }, state, target, paragraphIndex, textOverride)) === true };
       };
 
@@ -2058,13 +2060,14 @@ export async function createHost(deps) {
       // interventionId, minted by intervention-policy.js at the moment the
       // explain/repair decision was made, never regenerated here.
       const interventionId = decision.interventionId;
+      decision.closeThis?.();
       const shown = questionCard.showExplanation(kind, generated, {
         evidence: decision.evidence,
         anchorRect,
         paragraphKey: identity.paragraphKey,
         knowledgeUnitId: identity.knowledgeUnitId,
         interventionId,
-        why: relate ? null : whyFor(kind === 'repair' ? 'repair' : 'explain'),
+        why: relate || decision.notHelped ? null : whyFor(kind === 'repair' ? 'repair' : 'explain'),
         ...(focusSentence ? { focusSentence } : {}),
         ...(startsFrom ? { startsFrom } : {}),
         ...(onFeedback ? { onFeedback } : {}),
