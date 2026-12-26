@@ -226,6 +226,7 @@ export function questionIdOf(question) {
 export function createQuestionCard(deps = {}) {
   // "What made you pick that one?" is for a wrong answer the reader was sure of, at most twice a page, and not again once
   // they have passed it by twice in a row.
+  let typedClosed = 0; // typed cards closed in a row without a try
   let saidCount = 0;
   let sayPassed = 0;
   const {
@@ -341,7 +342,9 @@ export function createQuestionCard(deps = {}) {
           <div class="sra-q-answer-count"><span class="sra-q-answer-count-num">0</span>/${MAX_ANSWER_CHARS}</div>
         </div>`;
 
-    // A way down from a typed question: the same one with its choices. Taking it is not a miss; the answer then counts as a pick.
+    // A typed question has to be tried: recalling is what makes an idea stay, and with choices in view nobody types. The way
+    // down is "I don't know", which brings the same question with its choices; the answer then counts as a pick, not a miss.
+    // A reader who closed the last two typed cards untried gets the button for the choices straight away.
     const canShowChoices = (level === 'free_recall' || level === 'scenario') && Array.isArray(question.options)
       && question.options.length >= 3 && question.options.length <= 4 && question.options.every((o) => typeof o === 'string' && o.trim())
       && Number.isInteger(question.answerIndex) && question.answerIndex >= 0 && question.answerIndex < question.options.length;
@@ -375,7 +378,7 @@ export function createQuestionCard(deps = {}) {
         ${carousel && carousel.total > 1 ? `<div class="sra-q-context">${esc(L('card.ofTotal', { n: carousel.index + 1, total: carousel.total }))}</div>` : ''}
         <div class="sra-q-text">${esc(question.q)}</div>
         ${bodyInner}
-        ${canShowChoices ? `<button type="button" class="sra-q-choices">${esc(L('card.showChoices'))}</button>` : ''}
+        ${canShowChoices && typedClosed >= 2 ? `<button type="button" class="sra-q-choices">${esc(L('card.showChoices'))}</button>` : ''}
         ${selfReport}
         ${why.html}
         ${onUnclear ? `<button type="button" class="sra-q-unclear">${esc(L('card.unclear'))}</button>` : ''}
@@ -407,6 +410,7 @@ export function createQuestionCard(deps = {}) {
 
     const dismiss = () => {
       if (!committed) {
+        if (canShowChoices) typedClosed += 1;
         const record = responseSignals.dismiss(interventionId);
         if (record && onDismissed) onDismissed(record);
       }
@@ -428,15 +432,14 @@ export function createQuestionCard(deps = {}) {
       };
     }
 
+    const toChoices = () => {
+      if (committed) return;
+      const box = root.getBoundingClientRect?.();
+      ui.closePopup(root, fingerprint);
+      show({ ...question, level: 'recognition' }, { ...context, anchorRect: context.anchorRect || box || null });
+    };
     const choicesBtn = root.querySelector('.sra-q-choices');
-    if (choicesBtn) {
-      choicesBtn.onclick = () => {
-        if (committed) return;
-        const box = root.getBoundingClientRect?.();
-        ui.closePopup(root, fingerprint);
-        show({ ...question, level: 'recognition' }, { ...context, anchorRect: context.anchorRect || box || null });
-      };
-    }
+    if (choicesBtn) choicesBtn.onclick = toChoices;
 
     const body = root.querySelector('.sra-popup-body');
 
@@ -534,6 +537,7 @@ export function createQuestionCard(deps = {}) {
     if (dontKnowBtn) {
       dontKnowBtn.onclick = () => {
         if (committed) return;
+        if (canShowChoices) { typedClosed = 0; toChoices(); return; }
         committed = true;
 
         root._restore = null; ui.touchPinned?.(root);
@@ -628,6 +632,7 @@ export function createQuestionCard(deps = {}) {
         const answerText = textarea.value.trim().slice(0, MAX_ANSWER_CHARS);
         if (!answerText) return;
         committed = true;
+        typedClosed = 0;
 
         root._restore = null; ui.touchPinned?.(root);
         root.querySelector('.sra-q-confidence')?.remove();
@@ -708,6 +713,7 @@ export function createQuestionCard(deps = {}) {
         // fine right up until the confidence step appears).
         textarea.disabled = true;
         submitBtn.disabled = true;
+        if (carousel) { commit(null); return; } // a quick check asks nothing more
         showConfidenceStep(commit);
       };
     }

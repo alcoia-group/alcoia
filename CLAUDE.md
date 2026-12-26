@@ -130,3 +130,8 @@ Second round, same day, after a second group of readers:
 ## 26 December 2026: the question ladder belongs to the idea
 Most readers answer one question and read on, so the harder questions on a paragraph were almost never met. Now an answer sets where the ladder starts on the next paragraph about the same idea (`ideaStart` in `host.js`, from `ideaLevels` on the outcome and estimates replies; the server decides, `alcoiaServer/src/learnerModel/ideaLevel.js`). Up after a right answer given alone, back to choices after a miss or help. The reader's own answers on a paragraph this session still come first. Quick checks stay multiple choice.
 **"Show me choices"** on a typed question turns it into the same question with its options: a way down without leaving. The answer then counts as a pick, and it is not a miss or a dismissal. New string in 12 languages, not reviewed by native speakers.
+
+## 26 December 2026: typed first (owner)
+Recalling is what makes an idea stay, and with choices in view nobody types. This replaces "Show me choices is always there".
+- A typed card shows no choices. **"I don't know" brings the same question with its choices**, and the answer then counts as a pick. A reader who closed two typed cards in a row untried gets "Show me choices" straight away, until they try one.
+- **Every second quick check is typed** (`runProbeCarousel`), and so is one about an idea already picked right. Never on something shaky, never a question about a common wrong belief (its wrong choices are the point) unless the idea has climbed, and only a stored question the server marks `open` (it makes sense without its choices). No cap per reading. No "how sure" step in a quick check. Each typed check is one model call, where a pick costs none.

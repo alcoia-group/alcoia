@@ -512,7 +512,8 @@ describe('free-text levels (item 43)', () => {
     card.show(FREE_RECALL_QUESTION);
     expect(ui.root.querySelector('.sra-q-choices')).toBeNull(); // nothing to show
     card.show({ ...QUESTION, level: 'free_recall' }, { interventionId: 'iv_1' });
-    ui.root.querySelector('.sra-q-choices').click();
+    expect(ui.root.querySelector('.sra-q-choices')).toBeNull(); // it has to be tried first
+    ui.root.querySelector('.sra-q-dontknow').click(); // the way down
     const options = [...ui.root.querySelectorAll('.sra-q-option')];
     expect(options.length).toBeGreaterThan(2);
     options[QUESTION.answerIndex].click();
@@ -520,6 +521,25 @@ describe('free-text levels (item 43)', () => {
     expect(onDismissed).not.toHaveBeenCalled();
     expect(onAnswered).toHaveBeenCalledTimes(1);
     expect(onAnswered.mock.calls[0][0]).toMatchObject({ level: 'recognition', correct: true, interventionId: 'iv_1' });
+  });
+
+  it('offers the choices straight away once two typed questions in a row were closed untried, until one is tried', async () => {
+    const ui = fakeUI();
+    const card = createQuestionCard({ ui, esc, responseSignals: createResponseSignals(), onAnswered: () => {}, onDismissed: () => {}, fetchGrading: async () => ({ verdict: 'correct', span: QUESTION.span }) });
+    const typed = (n) => card.show({ ...QUESTION, q: `${QUESTION.q} ${n}`, level: 'free_recall' }, { interventionId: `iv_${n}` });
+    typed(1); ui.root.querySelector('.sra-q-skip').click();
+    typed(2);
+    expect(ui.root.querySelector('.sra-q-choices')).toBeNull();
+    ui.root.querySelector('.sra-q-skip').click();
+    typed(3);
+    expect(ui.root.querySelector('.sra-q-choices')).toBeTruthy();
+    const box = ui.root.querySelector('.sra-q-answer-input');
+    box.value = 'my own words'; box.dispatchEvent(new Event('input'));
+    ui.root.querySelector('.sra-q-submit-text').click();
+    ui.root.querySelector('[data-conf="high"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    typed(4);
+    expect(ui.root.querySelector('.sra-q-choices')).toBeNull();
   });
 
   it('recognition (no level, or level "recognition") still renders options, unchanged', () => {

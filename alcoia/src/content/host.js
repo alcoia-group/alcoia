@@ -2389,7 +2389,7 @@ export async function createHost(deps) {
     || lastCogState === 'struggling' || lastCogState === 'drifting' || lastCogState === 'away'
   );
   const PROBE_MIN_READING_MS = 30000;
-  const probe = { words: 0, dwell: 0, nextAt: PROBE_FIRST_WORDS, counted: new Set(), asked: 0, busy: false, sectionWaiting: false, read: [], askedKeys: new Set() };
+  const probe = { words: 0, dwell: 0, nextAt: PROBE_FIRST_WORDS, counted: new Set(), asked: 0, busy: false, sectionWaiting: false, read: [], askedKeys: new Set(), lastTyped: true };
   const PROBE_READ_CAP = 80;
   const wordCount = (t) => (String(t || '').trim().match(/\S+/g) || []).length;
   // Quick checks are spaced by how THIS learner has responded to them (their profile on the account): a learner who keeps
@@ -2546,6 +2546,19 @@ export async function createHost(deps) {
     // questions are made). Asking a reader what they already had right teaches them nothing.
     queue.sort((a, b) => Number(b.question?.held === true) - Number(a.question?.held === true));
     queue.length = Math.min(queue.length, size);
+    // Pick, then type: every second quick check is answered in the reader's own words, and so is one about an idea they
+    // already picked right elsewhere. Never on something shaky, and never a question that needs its choices in view (`open`).
+    for (const c of queue) {
+      const id = c.identity?.knowledgeUnitId;
+      const estimate = learnerEstimates.get(id);
+      const rung = ideaStart.get(id) ?? estimate?.startLevel ?? null;
+      const climbed = rung === 'free_recall' || rung === 'scenario';
+      const shaky = estimate?.level === 'needs_help' || rung === 'recognition';
+      const type = c.question.open === true && !shaky && supportedQuestionLevels().includes('free_recall')
+        && (climbed || (!probe.lastTyped && c.question.held !== true));
+      if (type) c.question = Object.assign(c.question, { level: 'free_recall' });
+      probe.lastTyped = type;
+    }
     if (!(await goodMoment(null, decision))) return true; // no pause came: dropped, and still due at the next paragraph
     if (probeBlocked()) return true; // a normal card appeared while fetching; it has priority, the check is dropped
     let index = 0;

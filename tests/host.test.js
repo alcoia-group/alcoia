@@ -4099,6 +4099,36 @@ describe('scheduled quick checks (probes)', () => {
     expect(new Set(ids).size).toBe(2);
   });
 
+  it('every second quick check is typed, when the question makes sense without its choices', async () => {
+    let n = 0;
+    chrome.runtime.sendMessage = vi.fn((msg, cb) => globalThis.__sendMessageImpl(msg, cb));
+    globalThis.__sendMessageImpl = (msg, cb) => {
+      if (msg.url?.includes('/api/questions')) {
+        n += 1;
+        cb({ ok: true, data: { questions: [{ q: 'Why ' + n + '?', options: ['a', 'b', 'c'], answerIndex: 0, explanation: 'e', span: 'a real span ' + n, open: true }] } });
+      } else cb({ ok: true, data: {} });
+    };
+    mockProxyFetch(vi.fn(() => ({ ok: true, status: 200, data: { candidates: [], estimates: [], recorded: true } })));
+    vi.stubGlobal('ALCOIA_CONFIG', { ...self.ALCOIA_CONFIG, QUESTION_LEVELS_SUPPORTED: ['recognition', 'free_recall'] });
+    const host = await build();
+    const long = (i) => `${distinctPara(i)} ${distinctPara(i)}`;
+    host.setCogState('struggling');
+    for (let i = 0; i < 4; i += 1) { host.onParagraphRead(long(i), 60000, i); await flush(); }
+    host.setCogState('on_pace');
+    host.onParagraphRead(long(4), 60000, 4);
+    await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
+    expect(queryAlcoia('.sra-q-answer-input')).toBeNull(); // the first is a pick
+    queryAllAlcoia('.sra-q-option')[0].click();
+    queryAlcoia('.sra-q-skip').click();
+    await vi.waitFor(() => expect(queryAlcoia('.sra-q-answer-input')).not.toBeNull());
+    expect(queryAlcoia('.sra-q-choices')).toBeNull();
+    const box = queryAlcoia('.sra-q-answer-input');
+    box.value = 'because of this'; box.dispatchEvent(new Event('input'));
+    queryAlcoia('.sra-q-submit-text').click();
+    expect(queryAlcoia('.sra-q-confidence')).toBeNull(); // a quick check asks nothing more
+    await vi.waitFor(() => expect(queryAlcoia('.sra-q-result')).not.toBeNull());
+  });
+
   it('the carousel does not ask twice about the same idea: near-identical paragraphs give one question', async () => {
     const bodies = [];
     chrome.runtime.sendMessage = vi.fn((msg, cb) => globalThis.__sendMessageImpl(msg, cb));
