@@ -241,6 +241,9 @@ export function createUIController(deps = {}) {
     }
     clearTimeout(el._hideT);
     unwatchPinned(el);
+    const closed = el._onClosed;
+    el._onClosed = null;
+    if (closed) { try { closed(); } catch (e) { /* the card still closes */ } }
     el.classList.remove('show');
     // Removing just el would leave its now-empty shadow host behind.
     setTimeout(() => { try { (el._shadowHost || el).remove(); } catch (e) {} }, 250);
@@ -276,7 +279,32 @@ export function createUIController(deps = {}) {
    * item — `kind` is `undefined` for them, unchanged in every other respect.
    * Purely additive: nothing here reads or branches on it except
    * hasVisibleQuestionCard() below. */
+  /* A question that has been answered no longer waits for the reader. People read the result and scroll on without pressing
+   * Done, and the card they left open used to hold back every check and every offer of help for the rest of the reading. So
+   * once it has been left alone for a while it stops counting as a question on screen, and the next card takes its place. */
+  const ANSWERED_KEEPS_MS = 20000;
+  const EXPLANATION_KEEPS_MS = 45000;
+  function markAnswered(root) {
+    const entry = openPopups.get(findFingerprint(root));
+    if (entry) entry.kind = 'answered'; // or an explanation they have said "Yes" or "Not really" to
+  }
+  const inUse = (el) => Date.now() - (el._usedAt || 0) < ANSWERED_KEEPS_MS;
+  function closeLeftOpenAnswers() {
+    for (const [fp, { el, kind }] of [...openPopups.entries()]) {
+      if (kind === 'answered' && el?.isConnected && el.dataset.pinned !== 'true' && !inUse(el)) closePopup(el, fp);
+    }
+  }
+
+  /* The reader is busy with a card, so they are not reading the paragraph behind it. Told to whoever times paragraphs. */
+  let onCardUse = null;
+  function noteCardUse(root) {
+    const since = root._usedAt || root._shownAt || Date.now();
+    root._usedAt = Date.now();
+    try { onCardUse?.(since); } catch (e) { /* timing is never worth breaking a card for */ }
+  }
+
   function reservePopup(fingerprint, kind) {
+    if (kind) closeLeftOpenAnswers();
     if (openPopups.has(fingerprint)) {
       const entry = openPopups.get(fingerprint);
       if (entry.el && entry.el.isConnected) { flashPopup(entry.el); return null; }
@@ -294,6 +322,7 @@ export function createUIController(deps = {}) {
     const root = document.createElement('div');
     root.className = 'sra-popup';
     root._shadowHost = host; // closePopup() removes this, not just root itself
+    for (const type of ['click', 'input']) root.addEventListener(type, () => noteCardUse(root), true);
     root.addEventListener('mouseenter', () => { root._mouseOver = true; clearTimeout(root._hideT); });
     root.addEventListener('mouseleave', () => { root._mouseOver = false; resetAutohide(root, fingerprint); });
     shadow.appendChild(root);
@@ -327,7 +356,17 @@ export function createUIController(deps = {}) {
   function hasVisibleQuestionCard() {
     for (const { el, kind } of openPopups.values()) {
       // A pinned card is one the reader parked beside the page. It does not stop the next question from coming.
-      if (kind === 'question' && el && el.isConnected && el.dataset.pinned !== 'true') return true;
+      if (!el || !el.isConnected || el.dataset.pinned === 'true') continue;
+      if (kind === 'question' || (kind === 'answered' && inUse(el))) return true;
+    }
+    return false;
+  }
+
+  /* An explanation the reader is on (opened, or touched, a short while ago). Another card must not land on it. */
+  function hasExplanationInUse() {
+    for (const { el, kind } of openPopups.values()) {
+      if (!el || !el.isConnected || el.dataset.pinned === 'true') continue;
+      if ((kind === 'explain' || kind === 'repair' || kind === 'source') && Date.now() - (el._usedAt || el._shownAt || 0) < EXPLANATION_KEEPS_MS) return true;
     }
     return false;
   }
@@ -533,6 +572,7 @@ export function createUIController(deps = {}) {
       .filter((e) => e.el !== root && e.el.isConnected && (e.el.classList.contains('show') || e.el.style.left !== ''))
       .map((e) => e.el.getBoundingClientRect());
 
+    root._shownAt = Date.now();
     placePopup(root, anchorRect, avoidRects);
     decorateCard(root);
     if (onPopupShown && !shownBefore.has(root)) {
@@ -815,13 +855,25 @@ export function createUIController(deps = {}) {
   }
 
   /* A plain line under the open question card (the then-and-now note). Quiet: serif, muted, no motion. */
-  function addNoteToQuestionCard(text, { icon = null } = {}) {
+  // drawing: an SVG string from shared/plant-drawing.js (our own, never from a server); it grows into place once.
+  function addNoteToQuestionCard(text, { icon = null, drawing = null } = {}) {
     for (const { el, kind } of openPopups.values()) {
-      if (kind !== 'question' || !el?.isConnected) continue;
+      if ((kind !== 'question' && kind !== 'answered') || !el?.isConnected) continue;
       const p = document.createElement('p');
       p.className = 'sra-then-now';
       p.style.cssText = 'margin:10px 0 0;font:14px/1.45 var(--alc-ui,sans-serif);color:inherit;opacity:.8';
-      if (icon) {
+      if (drawing) {
+        const pic = document.createElement('span');
+        pic.style.cssText = 'flex:none;line-height:0;transform-origin:50% 100%';
+        pic.innerHTML = drawing;
+        p.style.cssText += ';display:flex;gap:12px;align-items:flex-end;opacity:1';
+        const words = Object.assign(document.createElement('span'), { textContent: text });
+        words.style.paddingBottom = '4px';
+        p.append(pic, words);
+        try {
+          if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) pic.animate?.([{ transform: 'scale(.55)' }, { transform: 'scale(1)' }], { duration: 700, easing: 'cubic-bezier(.2,.9,.3,1.1)' });
+        } catch (e) { /* still drawn */ }
+      } else if (icon) {
         const NS = 'http://www.w3.org/2000/svg';
         const svg = document.createElementNS(NS, 'svg');
         for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: 22, height: 22, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
@@ -843,10 +895,11 @@ export function createUIController(deps = {}) {
     createLayer,
     openPopups,
     installResizeWatcher,
-    highlightElement, clearHighlight,
+    highlightElement, clearHighlight, markAnswered,
+    setOnCardUse: (fn) => { onCardUse = fn; },
     placePopup, closePopup, flashPopup, hidePopup,
     reservePopup, showPopup, resetAutohide,
-    hasVisibleQuestionCard,
+    hasVisibleQuestionCard, hasExplanationInUse,
     restorePinned, touchPinned, setPinned,
     addNoteToQuestionCard,
     renderPopup,

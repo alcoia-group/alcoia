@@ -89,7 +89,7 @@ function helpedMarkup(context, L, esc) {
   if (typeof context.onFeedback !== 'function') return '';
   return `<span class="sra-q-helped"><span class="sra-q-helped-label">${esc(L('card.helpQ'))}</span> <button class="sra-btn sra-btn-secondary sra-q-helped-yes">${esc(L('card.yes'))}</button> <button class="sra-btn sra-btn-secondary sra-q-helped-no">${esc(L('card.notReally'))}</button></span>`;
 }
-function wireHelped(root, context, L, dismiss) {
+function wireHelped(root, context, L, dismiss, settled = () => {}) {
   const box = root.querySelector('.sra-q-helped');
   if (!box) return;
   const answer = (helped) => {
@@ -107,6 +107,7 @@ function wireHelped(root, context, L, dismiss) {
       return;
     }
     box.textContent = L('card.thanks');
+    settled();
   };
   root.querySelector('.sra-q-helped-yes').onclick = () => answer(true);
   root.querySelector('.sra-q-helped-no').onclick = () => answer(false);
@@ -495,6 +496,7 @@ export function createQuestionCard(deps = {}) {
     }
 
     function finish() {
+      ui.markAnswered?.(root);
       root.querySelector('.sra-q-unclear')?.remove();
       root.querySelector('.sra-q-dontknow')?.remove(); // answered: "I don't know" no longer applies
       const skip = root.querySelector('.sra-q-skip');
@@ -788,10 +790,11 @@ export function createQuestionCard(deps = {}) {
       if (written) { try { context.write.onDone(written.slice(0, MAX_ANSWER_CHARS)); } catch (e) { /* the card still closes */ } }
       ui.closePopup(root, fingerprint);
     };
+    root._onClosed = context.onClosed || null; // however it is closed: the button, the x or Escape (ui-controller closePopup)
     root.querySelector('.sra-close-btn').onclick = dismiss;
     if (context.stillThink) wireStillThink(root, context.stillThink.says, L, esc, dismiss);
     else root.querySelector('.sra-q-skip').onclick = dismiss;
-    wireHelped(root, context, L, dismiss);
+    wireHelped(root, context, L, dismiss, () => ui.markAnswered?.(root));
 
     ui.showPopup(root, context.anchorRect || null);
     return true;
@@ -842,7 +845,7 @@ export function createQuestionCard(deps = {}) {
     if (icon) icon.onerror = () => icon.remove(); // a page's own rules may forbid it
     const link = root.querySelector('.sra-source-link');
     if (link) link.addEventListener('click', () => { try { context.onOpen?.(); } catch (e) { /* a count, never needed */ } });
-    wireHelped(root, context, L, dismiss);
+    wireHelped(root, context, L, dismiss, () => ui.markAnswered?.(root));
     ui.showPopup(root, context.anchorRect || null);
     return true;
   }
@@ -885,8 +888,8 @@ function revealAnswer(root, question, chosen, confidence, esc, lang = 'en') {
   const note = document.createElement('div');
   note.className = correct ? 'sra-q-result sra-q-result-correct' : 'sra-q-result sra-q-result-wrong';
   note.innerHTML = correct
-    ? `<span class="sra-q-check" aria-hidden="true">✓</span><strong>${esc(calibrated || t('res.thatsRight', lang))}</strong>`
-    : `<strong>${esc(calibrated || t('res.notQuite', lang))}</strong>${question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc, question.cues || [])}` : ''}
+    ? `<span class="sra-q-check" aria-hidden="true">✓</span><strong>${esc(calibrated || t('res.thatsRight', lang))}</strong>${question.explanation && (confidence === 'low' || confidence === 'guess') ? ` ${renderHighlightedExplanation(question.explanation, esc, question.cues || [])}` : ''}`
+    : `<strong>${esc(calibrated || t('res.notQuite', lang))}</strong><div class="sra-q-rightis"><span class="sra-q-check" aria-hidden="true">✓</span>${esc(question.options?.[question.answerIndex] ?? '')}</div>${question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc, question.cues || [])}` : ''}
        ${question.span ? `<div class="sra-q-span">“${esc(question.span)}”</div>` : ''}`;
   body.appendChild(note);
 }

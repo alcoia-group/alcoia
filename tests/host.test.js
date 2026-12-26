@@ -3915,9 +3915,9 @@ describe('scheduled quick checks (probes)', () => {
   it('offers a quick check once about 500 words have been read, reported with type probe', async () => {
     const { asked, calls } = setup();
     const host = await build();
-    for (let i = 0; i < 4; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    for (let i = 0; i < 4; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); }
     expect(asked).toHaveLength(0); // roughly 400 words so far: nothing yet
-    host.onParagraphRead(para(4), 5000, 4);
+    host.onParagraphRead(para(4), 30000, 4);
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
     expect(asked[0]).toBe('recall');
     await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith('/interventions'))).toBe(true));
@@ -3927,10 +3927,10 @@ describe('scheduled quick checks (probes)', () => {
   it('asks at the end of a section when that comes before 500 words, and one question is enough there', async () => {
     const { calls } = setup();
     const host = await build();
-    host.onParagraphRead(para(0), 5000, 0); await flush();
-    host.onParagraphRead(para(1), 5000, 1); await flush();
+    host.onParagraphRead(para(0), 30000, 0); await flush();
+    host.onParagraphRead(para(1), 30000, 1); await flush();
     expect(queryAlcoia('.sra-q-text')).toBeNull(); // about 200 words, still inside the section
-    host.onParagraphRead(para(2), 5000, 2, { sectionEnd: true });
+    host.onParagraphRead(para(2), 30000, 2, { sectionEnd: true });
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
     await vi.waitFor(() => expect(calls.filter((c) => c.url.endsWith('/interventions'))).toHaveLength(1));
   });
@@ -3974,20 +3974,50 @@ describe('scheduled quick checks (probes)', () => {
   it('waits one paragraph when the last one was just marked as maybe hard', async () => {
     setup();
     const host = await build();
-    host.onParagraphRead(para(0), 5000, 0); await flush();
-    host.onParagraphRead(para(1), 5000, 1); await flush();
+    host.onParagraphRead(para(0), 30000, 0); await flush();
+    host.onParagraphRead(para(1), 30000, 1); await flush();
     const p = document.createElement('p'); p.textContent = para(2); document.body.appendChild(p);
     host.onUnsure(p, 2);
-    host.onParagraphRead(para(2), 5000, 2, { sectionEnd: true }); await flush();
+    host.onParagraphRead(para(2), 30000, 2, { sectionEnd: true }); await flush();
     expect(queryAlcoia('.sra-q-text')).toBeNull();
-    host.onParagraphRead(para(3), 5000, 3);
+    host.onParagraphRead(para(3), 30000, 3);
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
+  });
+
+  it('a paragraph that was only scrolled past does not count toward a check and is not asked about', async () => {
+    const { asked } = setup();
+    const host = await build();
+    for (let i = 0; i < 9; i += 1) { host.onParagraphRead(para(i), 1500, i); await flush(); }
+    expect(queryAlcoia('.sra-q-text')).toBeNull();
+    expect(asked).toHaveLength(0);
+  });
+
+  it('help that is closed without a "Yes" stays within reach: the mark stands beside the paragraph, and the part is on the open list', async () => {
+    chrome.runtime.sendMessage = vi.fn((msg, cb) => globalThis.__sendMessageImpl(msg, cb));
+    globalThis.__sendMessageImpl = (msg, cb) => (msg.url?.includes('/api/summarize') ? cb({ ok: true, data: { summary: 'Here is another way to see it.' } }) : cb({ ok: true, data: {} }));
+    mockProxyFetch(vi.fn(() => ({ ok: true, status: 200, data: { candidates: [], estimates: [], recorded: true } })));
+    const { host, setOrchestrator, leftOpen } = await createHost(deps());
+    const policy = await import('../alcoia/src/content/intervention-policy.js');
+    setOrchestrator({ interventionPolicy: policy.createInterventionPolicy({}) });
+    const p = document.createElement('p'); p.textContent = para(0);
+    p.getBoundingClientRect = () => ({ left: 200, right: 800, top: 100, bottom: 200, width: 600, height: 100 });
+    document.body.appendChild(p);
+    host.onUnsure(p, 0);
+    await vi.waitFor(() => expect(queryAlcoia('.sra-mark')).not.toBeNull());
+    expect(leftOpen.list().map((x) => x.reason)).toEqual(['slow']);
+    queryAlcoia('.sra-mark').click();
+    await vi.waitFor(() => expect(queryAlcoia('.sra-popup-body')?.textContent).toMatch(/another way to see it/));
+    expect(queryAlcoia('.sra-mark')).toBeNull(); // not while the help is on screen
+    expect(leftOpen.list().map((x) => x.reason)).toEqual(['help']);
+    queryAlcoia('.sra-popup .sra-q-skip').click();
+    await vi.waitFor(() => expect(queryAlcoia('.sra-mark')).not.toBeNull());
+    expect(leftOpen.list()).toHaveLength(1);
   });
 
   it('a very short section is not worth a question', async () => {
     setup();
     const host = await build();
-    host.onParagraphRead(para(0), 5000, 0, { sectionEnd: true });
+    host.onParagraphRead(para(0), 30000, 0, { sectionEnd: true });
     await flush(); await flush();
     expect(queryAlcoia('.sra-q-text')).toBeNull();
   });
@@ -4012,12 +4042,14 @@ describe('scheduled quick checks (probes)', () => {
     // About 1,100 words with no card yet (one was held back while the reader was struggling): two questions, not one.
     const long = (i) => `${distinctPara(i)} ${distinctPara(i)}`;
     host.setCogState('struggling');
-    for (let i = 0; i < 4; i += 1) { host.onParagraphRead(long(i), 5000, i); await flush(); }
+    for (let i = 0; i < 4; i += 1) { host.onParagraphRead(long(i), 60000, i); await flush(); }
     expect(queryAlcoia('.sra-q-text')).toBeNull();
     host.setCogState('on_pace');
-    host.onParagraphRead(long(4), 5000, 4);
+    host.onParagraphRead(long(4), 60000, 4);
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
-    expect(bodies.length).toBe(2);
+    // Two are shown; a few more are looked at, so the ones that catch a common wrong belief can go first.
+    expect(bodies.length).toBeGreaterThanOrEqual(2);
+    expect(bodies.length).toBeLessThanOrEqual(5);
     expect(bodies.every((b) => b.bank_only === true)).toBe(true);
     expect(queryAlcoia('.sra-popup-body').textContent).toMatch(/1 of [0-9]/);
     queryAllAlcoia('.sra-q-option')[0].click();
@@ -4044,7 +4076,7 @@ describe('scheduled quick checks (probes)', () => {
     };
     mockProxyFetch(vi.fn(() => ({ ok: true, status: 200, data: { candidates: [], estimates: [], recorded: true } })));
     const host = await build();
-    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); }
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
     expect(queryAlcoia('.sra-popup-body').textContent).not.toMatch(/1 of [0-9]/);
   });
@@ -4052,7 +4084,7 @@ describe('scheduled quick checks (probes)', () => {
   it('closing a carousel card early ends the run: no further question appears', async () => {
     const { calls } = setup({ bank: true });
     const host = await build();
-    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); }
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
     queryAlcoia('.sra-close-btn').click();
     await new Promise((r) => setTimeout(r, 400));
@@ -4072,7 +4104,7 @@ describe('scheduled quick checks (probes)', () => {
     };
     mockProxyFetch(vi.fn(() => ({ ok: true, status: 200, data: { candidates: [], estimates: [], recorded: true } })));
     const host = await build();
-    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); }
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
     expect(asked.some((b) => b.bank_only)).toBe(true);
     expect(asked.some((b) => !b.bank_only)).toBe(true);
@@ -4089,7 +4121,7 @@ describe('scheduled quick checks (probes)', () => {
       return { ok: true, status: 200, data: { candidates: [], estimates: [], recorded: true } };
     }));
     const host = await build();
-    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); }
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
     queryAlcoia('.sra-close-btn').click();
     host.onQuizOfferEligible({ key: 'doc' });
@@ -4133,7 +4165,7 @@ describe('scheduled quick checks (probes)', () => {
     document.body.innerHTML = '';
     chrome.storage.local.set({ sra_beta_questions: false });
     const host = await build();
-    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); }
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
     queryAlcoia('.sra-close-btn').click();
     host.onQuizOfferEligible({ key: 'doc2' });
@@ -4149,7 +4181,7 @@ describe('scheduled quick checks (probes)', () => {
       document.body.innerHTML = '';
       const { calls } = setup();
       const host = await build({ random: () => r });
-      for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+      for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); }
       await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith('/interventions'))).toBe(true));
       const body = JSON.parse(calls.find((c) => c.url.endsWith('/interventions')).options.body);
       expect(body.type).toBe('probe');
@@ -4181,7 +4213,7 @@ describe('scheduled quick checks (probes)', () => {
     const { host, setOrchestrator } = await createHost(baseDeps());
     const policy = await import('../alcoia/src/content/intervention-policy.js');
     setOrchestrator({ interventionPolicy: policy.createInterventionPolicy({}) });
-    for (let i = 0; i < 12; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    for (let i = 0; i < 12; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); }
     expect(asked).toHaveLength(0);
   });
 
@@ -4191,7 +4223,7 @@ describe('scheduled quick checks (probes)', () => {
   it('does nothing while showInterventions is false, however much is read', async () => {
     const { asked } = setup();
     const host = await build({ settings: () => ({ assistantEnabled: true, showInterventions: false }) });
-    for (let i = 0; i < 12; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    for (let i = 0; i < 12; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); }
     expect(asked).toHaveLength(0);
   });
 
@@ -4199,17 +4231,17 @@ describe('scheduled quick checks (probes)', () => {
     const { asked } = setup();
     const host = await build();
     host.setCogState('struggling');
-    for (let i = 0; i < 8; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    for (let i = 0; i < 8; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); }
     expect(asked).toHaveLength(0);
     host.setCogState('on_pace');
-    host.onParagraphRead(para(8), 5000, 8);
+    host.onParagraphRead(para(8), 30000, 8);
     await vi.waitFor(() => expect(asked).toHaveLength(1));
   });
 
   it('counts each paragraph once: re-reading the same paragraph does not bring the check closer', async () => {
     const { asked } = setup();
     const host = await build();
-    for (let i = 0; i < 20; i += 1) { host.onParagraphRead(para(0), 5000, 0); await flush(); }
+    for (let i = 0; i < 20; i += 1) { host.onParagraphRead(para(0), 30000, 0); await flush(); }
     expect(asked).toHaveLength(0);
   });
 
@@ -4219,7 +4251,7 @@ describe('scheduled quick checks (probes)', () => {
     const { host, setOrchestrator } = await createHost(deps());
     const policy = await import('../alcoia/src/content/intervention-policy.js');
     setOrchestrator({ interventionPolicy: policy.createInterventionPolicy({ now: () => clock }) });
-    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); }
     await vi.waitFor(() => expect(asked).toHaveLength(1));
     // the reader answers it (which clears the card), and time passes beyond the policy's gap between questions
     queryAlcoia('.sra-q-option[data-index="0"]').click();
@@ -4228,7 +4260,7 @@ describe('scheduled quick checks (probes)', () => {
     queryAlcoia('.sra-close-btn')?.click(); // the reader closes the card after reading the feedback
     await flush();
     clock += 4 * 60 * 1000;
-    for (let i = 5; i < 16; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    for (let i = 5; i < 16; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); }
     await vi.waitFor(() => expect(asked).toEqual(['recall', 'cloze']));
   });
 
@@ -4246,7 +4278,7 @@ describe('scheduled quick checks (probes)', () => {
     await flush();
     const askedBefore = asked.length;
     clock += 4 * 60 * 1000; // the policy's own gap has long passed; only the 30 second quiet window can hold the check back
-    for (let i = 0; i < 14; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); } // well past the 1000 words a check needs
+    for (let i = 0; i < 14; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); } // well past the 1000 words a check needs
     expect(asked.slice(askedBefore).filter((k) => k === 'recall' || k === 'cloze')).toHaveLength(0);
   });
 
@@ -4262,7 +4294,7 @@ describe('scheduled quick checks (probes)', () => {
       } else original(msg, cb);
     };
     const host = await build();
-    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 5000, i); await flush(); }
+    for (let i = 0; i < 5; i += 1) { host.onParagraphRead(para(i), 30000, i); await flush(); }
     await vi.waitFor(() => expect(asked).toHaveLength(1)); // the check is being fetched
     host.setCogState('struggling');                         // meanwhile the reader runs into difficulty
     release();
@@ -4413,13 +4445,13 @@ describe('ways of explaining adapt to this learner', () => {
     const { host, setOrchestrator, stopAdaptationSync } = await createHost(deps());
     setOrchestrator({ interventionPolicy: (await import('../alcoia/src/content/intervention-policy.js')).createInterventionPolicy({}) });
     await new Promise((r) => setTimeout(r, 30));
-    host.onParagraphRead(PARA, 5000, 0);
+    host.onParagraphRead(PARA, 30000, 0);
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-answer-input')).not.toBeNull());
     expect(queryAlcoia('.sra-explain-text').textContent).toBe('Before you read on: What do you expect when many similar goods are on sale?');
     queryAlcoia('.sra-q-answer-input').value = 'They buy the cheap one.';
     queryAlcoia('.sra-q-skip').click();
-    host.onParagraphRead(LATER, 5000, 1);
-    await vi.waitFor(() => expect(queryAlcoia('.sra-explain-text')?.textContent).toBe('You expected: “They buy the cheap one”. Do you still think so?'));
+    host.onParagraphRead(LATER, 30000, 1);
+    await vi.waitFor(() => expect(queryAlcoia('.sra-explain-text')?.textContent).toBe('What do you expect when many similar goods are on sale? You expected: “They buy the cheap one”. Do you still think so?'));
     // It is a question, so it is answered: yes or not any more, then the reading's own sentence to compare with.
     expect(queryAlcoia('.sra-q-skip')).toBeNull();
     const answers = queryAllAlcoia('.sra-q-still');
@@ -4428,10 +4460,30 @@ describe('ways of explaining adapt to this learner', () => {
     expect(queryAlcoia('.sra-q-span').textContent).toBe('“A small rise in one price empties that shelf.”');
     queryAlcoia('.sra-q-skip').click();
     await vi.waitFor(() => expect(queryAlcoia('.sra-explain-text')).toBeNull());
-    host.onParagraphRead(LATER, 5000, 1);
+    host.onParagraphRead(LATER, 30000, 1);
     await new Promise((r) => setTimeout(r, 30));
     expect(queryAlcoia('.sra-explain-text')).toBeNull();
     expect(JSON.stringify(calls)).not.toContain('cheap one');
+    stopAdaptationSync();
+  });
+
+  it('a reader who asks about exact words gets that sentence explained, in plain words; "Not convinced" asks for a reason', async () => {
+    const { summarize } = setup(null);
+    const { host, reportSelfStateAt, setOrchestrator, stopAdaptationSync } = await createHost(deps());
+    setOrchestrator({ activateParagraphOf: () => true, pumpSignals: () => {} });
+    const el = document.getElementById('t');
+    const sentence = PARA.match(/[^.]+\./)[0].trim();
+    const words = sentence.split(' ').slice(1, 6).join(' ');
+    const ask = { action: 'ask', policyAction: 'explain', evidence: [], selfReported: true };
+    reportSelfStateAt(el, 'confusion', words);
+    await host.onIntervention({ ...ask, interventionId: 'iv_a1' }, {}, el, 2);
+    expect(summarize.at(-1)).toMatchObject({ mode: 'explain_more', focus: sentence, plainness: 'plain' });
+    expect(summarize.at(-1).doubted).toBeUndefined();
+    queryAllAlcoia('.sra-close-btn').forEach((b) => b.click());
+    reportSelfStateAt(el, 'unconvinced', words);
+    await host.onIntervention({ ...ask, policyAction: 'repair', interventionId: 'iv_a2' }, {}, el, 2);
+    expect(summarize.at(-1)).toMatchObject({ mode: 'explain_more', focus: sentence, doubted: true });
+    expect(summarize.at(-1).style).toBeUndefined();
     stopAdaptationSync();
   });
 
@@ -4485,12 +4537,12 @@ describe('ways of explaining adapt to this learner', () => {
     expect(summarize.at(-1).style).toBeUndefined(); // first card: the ordinary prompt
     expect(summarize.at(-1).plainness).toBeUndefined(); // and the ordinary everyday wording
     // close the first card so the second can show
-    document.querySelectorAll('.sra-close-btn').forEach((b) => b.click());
+    queryAllAlcoia('.sra-close-btn').forEach((b) => b.click());
     await host.onIntervention({ action: 'ask', policyAction: 'repair', evidence: ['again'], interventionId: 'iv_r2' }, {}, el, 2);
     const second = summarize.at(-1).style;
     expect(second).toBeTruthy();
     expect(summarize.at(-1).plainness).toBe('plain'); // second card: no jargon
-    document.querySelectorAll('.sra-close-btn').forEach((b) => b.click());
+    queryAllAlcoia('.sra-close-btn').forEach((b) => b.click());
     await host.onIntervention({ action: 'ask', policyAction: 'explain', evidence: ['again'], interventionId: 'iv_r3' }, {}, el, 2);
     const third = summarize.at(-1).style;
     expect(third).toBeTruthy();
@@ -4697,7 +4749,7 @@ describe('transfer check (follow-up question after an explanation)', () => {
     env.estimates.current = [hint(unit)];
     readOthers(host, 1);
     vi.setSystemTime(Date.now() + 4 * 60_000);
-    host.onParagraphRead(PARA, 5000, 2); // meeting the explained paragraph again does not count as another paragraph
+    host.onParagraphRead(PARA, 30000, 2); // meeting the explained paragraph again does not count as another paragraph
     await wait(80);
     expect(queryAlcoia('.sra-q-text')).toBeNull();
     stopAdaptationSync();
@@ -4756,7 +4808,7 @@ describe('transfer check (follow-up question after an explanation)', () => {
     vi.setSystemTime(Date.now() + 3 * DAY_MS);
     env.estimates.current = [hint(unit, { transferTier: 'delayed' })];
     readOthers(host, 3);
-    host.onParagraphRead(PARA, 5000, 2);
+    host.onParagraphRead(PARA, 30000, 2);
     await wait(80);
     expect(queryAlcoia('.sra-q-text')).toBeNull();
     expect(env.questions.filter((q) => q.level === 'scenario')).toHaveLength(2);
@@ -4873,7 +4925,7 @@ describe('transfer check (follow-up question after an explanation)', () => {
     const { host, setOrchestrator, stopAdaptationSync } = await createHost(deps());
     const engine = await import('../alcoia/src/content/intervention-policy.js');
     setOrchestrator({ interventionPolicy: engine.createInterventionPolicy({}) });
-    host.onParagraphRead(PARA, 5000, 2);
+    host.onParagraphRead(PARA, 30000, 2);
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
     expect(env.questions.at(-1)).toMatchObject({ level: 'free_recall' }); // recall depth: never escalated to a scenario
     expect(queryAlcoia('.sra-q-context').textContent).toMatch(/^About the part that starts: "/); // a delayed check
@@ -4887,7 +4939,7 @@ describe('transfer check (follow-up question after an explanation)', () => {
     const env = setup();
     vi.spyOn(Math, 'random').mockReturnValue(0.99);
     const { host, stopAdaptationSync } = await createHost(baseDeps());
-    host.onParagraphRead(PARA, 5000, 2);
+    host.onParagraphRead(PARA, 30000, 2);
     await wait(60);
     expect(queryAlcoia('.sra-q-text')).toBeNull();
     expect(env.calls.some((c) => c.url === ESTIMATES_URL)).toBe(false);

@@ -206,6 +206,11 @@ class TimeModelRegistry {
 export function createComprehensionMonitor(opts = {}) {
   const SPEED_RATIO_FAST   = opts.speedRatio     || 0.30;  // <30% of expected = too fast
   const SPEED_RATIO_SLOW   = 0.50;                          // <50% of personal baseline = too slow
+  const NOT_READ_BELOW     = 0.25;  // under a quarter of the expected time is passing, not reading
+  const MIN_SLOWDOWN       = 1.5;   // unusual for them AND half as long again as their own average
+  const EARLY_SLOW_OWN     = 2;     // before a baseline: twice this reader's own pace so far ...
+  const EARLY_SLOW_FLOOR   = 1.3;   // ... and slower than a general pace too
+  const EARLY_SLOW_GENERAL = 3;     // the first two paragraphs: three times a general pace. All provisional.
   const MIN_WORD_COUNT     = opts.minWords        || 70;
   const MIN_DIFFICULTY     = opts.minDifficulty   || 58;    // FK score < 58 = dense enough to monitor
   const MIN_SLOW_WORDS     = Math.min(MIN_WORD_COUNT, 40);  // shorter than this, pace says too little
@@ -313,7 +318,10 @@ export function createComprehensionMonitor(opts = {}) {
 
     // Record the residual before any early return, so the distribution keeps
     // learning during cooldowns and on paragraphs that trigger nothing.
-    residuals.add(ratio);
+    const soFar = residuals.stats(); // before this paragraph, so it is not compared with itself
+    // A paragraph scrolled past says nothing about this reader's pace. Counted, a few of them made every paragraph that was
+    // actually read look unusually slow.
+    if (ratio >= NOT_READ_BELOW) residuals.add(ratio);
 
     if (Date.now() - lastOfferAt < COOLDOWN_MS) return null;
 
@@ -343,15 +351,25 @@ export function createComprehensionMonitor(opts = {}) {
       };
     }
 
-    // Too slow compared to personal baseline (silent struggle)
-    if (wpmBaseline.hasSamples(lang) && elapsed > 3000 && r.wordCount >= MIN_SLOW_WORDS) {
-      const baseWpm     = wpmBaseline.get(lang);
+    // Too slow compared to personal baseline (silent struggle).
+    //
+    // The first paragraphs (26 December 2026). This used to wait for a personal baseline: five paragraphs, and only easy or
+    // ordinary ones count toward it. So nobody was noticed in the first five paragraphs of their first reading, in dense
+    // text nobody was noticed at all, and the paragraph they were stuck on was reported as read without trouble. Until the
+    // baseline exists, a paragraph is compared with this reader's own pace on the ones before it, and the very first ones
+    // with a general pace and a much wider margin. That is a weak basis ('generic'), so it only ever leaves a quiet mark.
+    if (elapsed > 3000 && r.wordCount >= MIN_SLOW_WORDS) {
+      const own         = wpmBaseline.hasSamples(lang);
+      const baseWpm     = wpmBaseline.get(lang) || GENERIC_WPM;
       const actualWpm   = (r.wordCount / elapsed) * 60000;
       const slowRatio   = actualWpm / baseWpm;
       // Without a spread of the reader's own to compare against, "too slow" means taking more than twice
       // the expected time. The expectation already allows more time for harder text, so hard paragraphs
       // are judged like any other and are no longer skipped.
-      const isSlow      = unusuallySlow != null ? unusuallySlow : ratio > 1 / SPEED_RATIO_SLOW;
+      const isSlow      = unusuallySlow != null ? unusuallySlow && ratio > MIN_SLOWDOWN * soFar.mean
+        : own ? ratio > 1 / SPEED_RATIO_SLOW
+          : soFar.n >= 2 ? ratio > EARLY_SLOW_OWN * soFar.mean && ratio > EARLY_SLOW_FLOOR
+            : ratio > EARLY_SLOW_GENERAL;
       if (isSlow) {
         return {
           type: 'speed_mismatch', subtype: 'too_slow',

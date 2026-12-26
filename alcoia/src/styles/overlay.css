@@ -525,6 +525,7 @@
    line of a wrong answer is red; the sentence and the explanation under it are not. */
 .sra-q-result-unknown, .sra-q-result-responded, .sra-q-result-dontknow { color: var(--alc-muted); }
 .sra-q-check { margin-right: 5px; font-weight: 700; }
+.sra-q-rightis { margin: 4px 0 8px; color: var(--alc-right); font-weight: 600; }
 .sra-q-span {
   margin-top: 9px;
   padding: 9px 12px;

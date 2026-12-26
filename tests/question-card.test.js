@@ -180,7 +180,8 @@ describe('a correct answer', () => {
     expect(text).not.toMatch(/great|nice|well done|good job/i);
   });
 
-  it.each(['high', 'low'])('with %s confidence, still shows no explanation', (level) => {
+  // Unsure and right may be luck, or the option that sounded like the text: one line says why it is right. Sure and right does not need it.
+  it.each([['high', false], ['low', true], ['guess', true]])('with %s confidence, the reason is shown: %s', (level, shown) => {
     const ui = fakeUI();
     const card = createQuestionCard({
       ui, esc, responseSignals: createResponseSignals(), onAnswered: () => {}, onDismissed: () => {},
@@ -191,7 +192,7 @@ describe('a correct answer', () => {
 
     const result = ui.root.querySelector('.sra-q-result');
     expect(result.classList.contains('sra-q-result-correct')).toBe(true);
-    expect(result.textContent).not.toMatch(/spells out the right answer/);
+    expect(/spells out the right answer/.test(result.textContent)).toBe(shown);
   });
 });
 

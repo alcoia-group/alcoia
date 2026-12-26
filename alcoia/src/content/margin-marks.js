@@ -121,9 +121,10 @@ export function createMarginMarks({ createLayer, onOpen, words = {}, explainOnce
     else m.btn.removeAttribute('aria-busy'); // nothing came: the reader can try again
   }
 
-  /* Returns true when a new mark went up. */
-  function add(key, el, data) {
-    if (!key || !el || done.has(key)) return false;
+  /* Returns true when a new mark went up. again: a paragraph may have it a second time (help that was closed without
+   * settling anything, or a part the reader came back to). quiet: do not explain what the mark is. */
+  function add(key, el, data, { again = false, quiet = false } = {}) {
+    if (!key || !el || marks.has(key) || (done.has(key) && !again)) return false;
     done.add(key);
     if (marks.size >= MAX_MARKS) remove(marks.keys().next().value);
     start();
@@ -138,13 +139,13 @@ export function createMarginMarks({ createLayer, onOpen, words = {}, explainOnce
     layer.shadow.appendChild(btn);
     marks.set(key, m);
     place();
-    explainOnce().then((yes) => {
+    if (!quiet) explainOnce().then((yes) => {
       if (!yes || bubble || !marks.has(key)) return;
       const b = doc.createElement('button');
       b.type = 'button';
       b.className = 'sra-mark-note';
       b.textContent = words.first || '';
-      b.addEventListener('click', closeBubble);
+      b.addEventListener('click', () => open(m)); // it says "click for help", so it does
       layer.shadow.appendChild(b);
       bubble = { key, el: b };
       placeBubble();

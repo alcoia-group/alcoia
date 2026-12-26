@@ -111,6 +111,25 @@ describe('reservePopup', () => {
  * explain popup) omits it, so this file exercises both halves of that
  * distinction directly against the real openPopups map, plus the multi-
  * card lifecycle (test E) Step 5's concurrency architecture requires. */
+describe('hasExplanationInUse: nothing lands on an explanation someone is reading', () => {
+  it('is true for a while after it opened, and not once they have said whether it helped', () => {
+    vi.useFakeTimers();
+    try {
+      const ui = build();
+      const root = ui.reservePopup('e-1', 'explain');
+      ui.showPopup(root);
+      expect(ui.hasExplanationInUse()).toBe(true);
+      ui.markAnswered(root);
+      expect(ui.hasExplanationInUse()).toBe(false);
+      const other = ui.reservePopup('e-2', 'repair');
+      ui.showPopup(other);
+      expect(ui.hasExplanationInUse()).toBe(true);
+      vi.advanceTimersByTime(60000); // left open and forgotten: it holds nothing back
+      expect(ui.hasExplanationInUse()).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe('hasVisibleQuestionCard (step 9A)', () => {
   it('is false with nothing on screen', () => {
     const ui = build();

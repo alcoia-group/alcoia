@@ -154,6 +154,27 @@ describe('speed-mismatch thresholds', () => {
     expect(sig.subtype).toBe('too_fast');
   });
 
+  it('notices a slow paragraph in the first ones of a first reading, on a weak basis', () => {
+    const m = createComprehensionMonitor();
+    const read = (text, ms) => { m.enterParagraph(el(text)); vi.advanceTimersByTime(ms); return m.leaveParagraph(); };
+    expect(read(EASY(100), 28000)).toBeNull();
+    expect(read(EASY(100), 30000)).toBeNull();
+    const sig = read(EASY(100), 110000);
+    expect(sig).toMatchObject({ subtype: 'too_slow', reliability: { basis: 'generic' } });
+  });
+  it('a slow reader is compared with themselves from the third paragraph, not marked again and again', () => {
+    const m = createComprehensionMonitor();
+    const out = [];
+    for (let i = 0; i < 5; i += 1) { m.enterParagraph(el(EASY(100))); vi.advanceTimersByTime(62000); out.push(m.leaveParagraph()); }
+    expect(out).toEqual([null, null, null, null, null]);
+  });
+  it('notices it in dense text too, which never builds a baseline', () => {
+    const m = createComprehensionMonitor();
+    const read = (ms) => { m.enterParagraph(el(DIFFICULT(80))); vi.advanceTimersByTime(ms); return m.leaveParagraph(); };
+    read(60000); read(60000); read(60000);
+    expect(read(200000)).toMatchObject({ subtype: 'too_slow' });
+  });
+
   it('flags a paragraph read far slower than the reader’s own established baseline', () => {
     const m = createComprehensionMonitor();
     const text = EASY(120);

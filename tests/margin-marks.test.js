@@ -39,6 +39,18 @@ describe('marks on a page', () => {
     expect(made.at(-1).host.isConnected).toBe(false); // nothing left behind
   });
 
+  it('may stand there again after help that settled nothing, without explaining itself again', async () => {
+    const explainOnce = vi.fn(async () => true);
+    m = make({ explainOnce });
+    const p = el();
+    m.add('a', p, {}); m.remove('a');
+    expect(m.add('a', p, {})).toBe(false);
+    explainOnce.mockClear();
+    expect(m.add('a', p, {}, { again: true, quiet: true })).toBe(true);
+    expect(explainOnce).not.toHaveBeenCalled();
+    expect(m.add('a', p, {}, { again: true, quiet: true })).toBe(false); // one at a time
+  });
+
   it('stays, ready to try again, when no help could be made', async () => {
     m = make({ onOpen: vi.fn(async () => false) });
     m.add('a', el(), {});

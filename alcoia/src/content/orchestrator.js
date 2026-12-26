@@ -182,6 +182,22 @@ export async function createOrchestrator(deps) {
       stateEngine.update({ reading: [] });
     }
   }
+  /* Time spent on something other than the paragraph: answering a card, reading an explanation, the check before the
+   * reading. It used to count as time on the paragraph behind it, so a fast reader who stopped to answer a question was
+   * marked as stuck there. since: when they turned to it. Capped, because someone may also read on with a card open. */
+  const NOT_READING_CAP_MS = 40000;
+  let elsewhereAt = 0;
+  function notReading(since) {
+    const t = Date.now();
+    const active = paragraphTracker.getActive();
+    const from = Math.max(Number(since) || t, elsewhereAt, active?.enteredAt ?? 0);
+    elsewhereAt = t;
+    const ms = Math.min(NOT_READING_CAP_MS, t - from);
+    if (!active || !(ms > 0)) return;
+    try { paragraphTracker.shiftTime(ms); } catch (e) {}
+    try { comprehensionMonitor.shiftTime?.(ms); } catch (e) {}
+  }
+
   const noteAway = (kind) => {
     if (!s().comprehensionCheckEnabled) return;
     try { handleAway(awayDetector.event(kind)); } catch (e) {}
@@ -651,6 +667,7 @@ export async function createOrchestrator(deps) {
     primeParagraph,
     handleRouteChange,
     awayDetector,
+    notReading,
     handleAway,
     isAway: () => awayActive,
     waitForQuiet: () => quietMoment.wait(),
