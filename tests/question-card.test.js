@@ -1314,6 +1314,7 @@ describe('look again: a second try before the answer', () => {
     expect(root.querySelector('.sra-q-correct')).toBeNull();
     pick(root, 0);
     expect(root.querySelector('.sra-q-result-correct').textContent).toContain("That's it.");
+    expect(root.querySelector('.sra-q-retry').textContent).not.toContain('Pick again');
     expect(m.onAnswered).toHaveBeenCalledTimes(1);
     expect(m.onAnswered.mock.calls[0][0].correct).toBe(false); // the first answer stands
     expect(m.fetchExplanation).not.toHaveBeenCalled();

@@ -181,6 +181,7 @@ function offerSecondTry(root, question, chosen, confidence, esc, lang, onReveal)
         if (pick !== question.answerIndex) { step.remove(); onReveal(pick); return; }
         for (const b of options) b.disabled = true;
         btn.classList.add('sra-q-correct');
+        step.firstChild.textContent = t('res.passageSays', lang); // no longer an instruction to pick
         const note = document.createElement('div');
         note.className = 'sra-q-result sra-q-result-correct';
         note.innerHTML = `<span class="sra-q-check" aria-hidden="true">✓</span><strong>${esc(t('retry.right', lang))}</strong>`;
