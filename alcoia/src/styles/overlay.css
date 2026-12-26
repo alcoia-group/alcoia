@@ -582,7 +582,9 @@
   color: var(--alc-sage-2);
   border-radius: 2px;
   padding: 0 2px;
-  font-weight: 700;
+  font-weight: 600;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 /* ── Word-lookup bubble (Ctrl+hover) ─────────────────────────────────────── */
@@ -878,6 +880,7 @@
 
 /* The card says it is about the sentence marked on the page (key-terms.js centralSentence). */
 .sra-q-about { font-size: 13px; color: var(--alc-muted); margin-bottom: 4px; }
+.sra-q-says { margin-top: 10px; font-size: 13px; color: var(--alc-muted); }
 .sra-q-everyday { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--alc-border); border-radius: var(--alc-radius-sm); }
 
 /* BETA-FEEDBACK (start): the beta question card. Remove this block when the beta ends. */

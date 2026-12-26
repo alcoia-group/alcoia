@@ -1,102 +1,42 @@
 import { describe, it, expect } from 'vitest';
-import { pickLoadBearingTerms, wrapTerms, renderHighlightedExplanation } from '../alcoia/src/content/keyword-highlight.js';
+import { wrapTerms, renderHighlightedExplanation, rememberCues, cuesOf } from '../alcoia/src/content/keyword-highlight.js';
 
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-describe('pickLoadBearingTerms', () => {
-  it('picks 2-4 substantive words, longest first', () => {
-    const terms = pickLoadBearingTerms(
-      'The relationship between eye position and cognitive attention is real but weak.');
-    expect(terms.length).toBeGreaterThanOrEqual(2);
-    expect(terms.length).toBeLessThanOrEqual(4);
-    for (let i = 1; i < terms.length; i++) expect(terms[i].length).toBeLessThanOrEqual(terms[i - 1].length);
-  });
-
-  it('never returns more than 4', () => {
-    const terms = pickLoadBearingTerms(
-      'Aardvark biology chemistry dinosaur elephant flamingo giraffe hedgehog important journey ' +
-      'kangaroo lighthouse mountain notebook orchestra painting quantum research symphony telescope');
-    expect(terms.length).toBeLessThanOrEqual(4);
-  });
-
-  it('returns nothing rather than one term — a single highlight is not the two-to-four range', () => {
-    // Only one word clears the length/stopword filter.
-    expect(pickLoadBearingTerms('It was the cat that sat on it.')).toEqual([]);
-  });
-
-  it('returns nothing for empty or missing text', () => {
-    expect(pickLoadBearingTerms('')).toEqual([]);
-    expect(pickLoadBearingTerms(null)).toEqual([]);
-    expect(pickLoadBearingTerms(undefined)).toEqual([]);
-  });
-
-  it('excludes common short function words even when text is otherwise long', () => {
-    const terms = pickLoadBearingTerms(
-      'This is because that would have been about which they were with their there');
-    expect(terms).toEqual([]);
-  });
-
-  it('degrades to nothing for a script the Latin-word regex cannot tokenise, rather than guessing', () => {
-    // Chinese text — no Latin-script "words" for the regex to find at all.
-    expect(pickLoadBearingTerms('眼睛所指向的位置与心智所进行的活动之间的关系是真实存在的，但相当微弱。')).toEqual([]);
-  });
-
-  it('never duplicates a term that appears more than once', () => {
-    const terms = pickLoadBearingTerms('measurement measurement measurement apparatus apparatus laboratory');
-    expect(new Set(terms).size).toBe(terms.length);
-  });
-});
+const count = (html) => (html.match(/<span class="sra-term">/g) || []).length;
 
 describe('wrapTerms', () => {
-  it('wraps a whole-word match in a literal span', () => {
-    const html = wrapTerms(esc('The measurement apparatus was cheap.'), ['measurement']);
-    expect(html).toBe('The <span class="sra-term">measurement</span> apparatus was cheap.');
+  it('marks a whole phrase once, in the text\'s own case', () => {
+    expect(wrapTerms('Depends on where you start. It depends on where you start.', ['depends on where you start']))
+      .toBe('<span class="sra-term">Depends on where you start</span>. It depends on where you start.');
   });
-
-  it('is case-insensitive but preserves the original casing in the output', () => {
-    const html = wrapTerms(esc('Apparatus matters.'), ['apparatus']);
-    expect(html).toContain('<span class="sra-term">Apparatus</span>');
+  it('respects word edges, in any alphabet', () => {
+    expect(wrapTerms('the measurements were off', ['the measurement'])).toBe('the measurements were off');
+    expect(count(wrapTerms('la même élasticité partout', ['même élasticité']))).toBe(1);
+    expect(count(wrapTerms('结果取决于起点。', ['取决于起点']))).toBe(1);
   });
-
-  it('only wraps a whole word, not a substring inside a longer word', () => {
-    const html = wrapTerms(esc('The measurements were noisy.'), ['measurement']);
-    expect(html).not.toContain('<span');
-  });
-
-  it('never introduces markup from the input text itself — only its own literal span tags', () => {
-    // Simulates a model response that tried to inject markup; esc() already
-    // neutralised it before this function ever sees it.
-    const malicious = '<img src=x onerror=alert(1)> the measurement was off';
-    const html = wrapTerms(esc(malicious), ['measurement']);
-    expect(html).not.toContain('<img');
-    expect(html).toContain('&lt;img');
-    expect(html).toContain('<span class="sra-term">measurement</span>');
-  });
-
-  it('wraps only the first occurrence of a repeated term', () => {
-    const html = wrapTerms(esc('measurement measurement measurement'), ['measurement']);
-    expect((html.match(/<span/g) || []).length).toBe(1);
+  it('never marks inside its own markup', () => {
+    expect(count(wrapTerms('a span class of goods and other goods', ['span class', 'other goods']))).toBe(2);
   });
 });
 
 describe('renderHighlightedExplanation', () => {
-  it('returns escaped plain text unchanged when fewer than 2 terms qualify', () => {
-    const text = 'It was the cat that sat on it.';
-    expect(renderHighlightedExplanation(text, esc)).toBe(esc(text));
+  const TEXT = 'Percentage change depends on where you start, because each direction divides by a different price.';
+  it('marks the phrases that came with the explanation', () => {
+    expect(renderHighlightedExplanation(TEXT, esc, ['depends on where you start'])).toContain('<span class="sra-term">depends on where you start</span>');
   });
-
-  it('wraps qualifying terms in the escaped output', () => {
-    const text = 'The measurement apparatus in the laboratory was noisy and imprecise, so readings drifted badly.';
-    const html = renderHighlightedExplanation(text, esc);
-    expect(html).toContain('<span class="sra-term">');
-    expect(html).not.toContain('<script');
+  it('marks nothing, rather than guess, when none came', () => {
+    expect(renderHighlightedExplanation(TEXT, esc)).toBe(TEXT);
+    expect(renderHighlightedExplanation(TEXT, esc, [])).toBe(TEXT);
   });
-
-  it('never introduces unescaped HTML from the source text', () => {
-    const text = '<b>bold</b> measurement apparatus laboratory noisy';
-    const html = renderHighlightedExplanation(text, esc);
-    expect(html).not.toContain('<b>bold</b>');
-    expect(html).toContain('&lt;b&gt;');
+  it('uses the phrases kept for a text, at most three', () => {
+    rememberCues(TEXT, { cues: ['Percentage change', 'where you start', 'each direction', 'a different price', 7], passageCues: null });
+    expect(count(renderHighlightedExplanation(TEXT, esc))).toBe(3);
+    expect(cuesOf('never seen')).toEqual({ cues: [], passageCues: [] });
+  });
+  it('never lets text or a phrase introduce markup', () => {
+    const html = renderHighlightedExplanation('<b>x</b> the buyer\'s first price', esc, ['<b>x</b> the', "buyer's first price"]);
+    expect(html).not.toContain('<b>');
+    expect(html).toContain('<span class="sra-term">buyer&#39;s first price</span>');
   });
 });

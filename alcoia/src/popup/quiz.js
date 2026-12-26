@@ -279,7 +279,7 @@ function renderQuestion(record, index) {
       const calibrated = calibratedLine(correct, confidence);
       appendResultNote(card, correct ? 'sra-q-result sra-q-result-correct' : 'sra-q-result sra-q-result-wrong', correct
         ? `<span class="sra-q-check" aria-hidden="true">✓</span><strong>${esc(calibrated || "That's right.")}</strong>`
-        : `<strong>${esc(calibrated || 'Not quite.')}</strong>${question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc)}` : ''}
+        : `<strong>${esc(calibrated || 'Not quite.')}</strong>${question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc, question.cues || [])}` : ''}
            ${question.span ? `<div class="sra-q-span">“${esc(question.span)}”</div>` : ''}`);
 
       await store.recordAnswer(record.id, {
@@ -460,7 +460,7 @@ function renderResults(record) {
           <span class="result-mark ${mark}">${glyph}</span>
           <span class="result-q">${esc(q.q)}</span>
         </div>
-        ${mark === 'wrong' && q.explanation ? `<div class="result-explain">${renderHighlightedExplanation(q.explanation, esc)}</div>` : ''}
+        ${mark === 'wrong' && q.explanation ? `<div class="result-explain">${renderHighlightedExplanation(q.explanation, esc, q.cues || [])}</div>` : ''}
         ${mark === 'wrong' && q.span ? `<div class="result-span">“${esc(q.span)}”</div>` : ''}
       </div>`;
   }).join('');

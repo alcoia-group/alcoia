@@ -227,7 +227,7 @@ describe('a wrong answer', () => {
   });
 });
 
-/* Item 19: 2-4 load-bearing terms highlighted in the explanation, never in
+/* Item 19: memory cues marked in the explanation, never in
  * the question/options/quoted span, never on the correct-answer path. */
 describe('keyword highlighting', () => {
   it('highlights terms in the inline explanation on a wrong answer', () => {
@@ -235,7 +235,7 @@ describe('keyword highlighting', () => {
     const card = createQuestionCard({
       ui, esc, responseSignals: createResponseSignals(), onAnswered: () => {}, onDismissed: () => {},
     });
-    card.show({ ...QUESTION, explanation: 'The relationship holds, but it weakens as the measurement apparatus becomes cheaper and noisier than laboratory equipment.' });
+    card.show({ ...QUESTION, explanation: 'The relationship holds, but it weakens as the measurement apparatus becomes cheaper and noisier than laboratory equipment.', cues: ['weakens as the measurement apparatus becomes cheaper'] });
     pick(ui.root, 1);
     rate(ui.root, null);
 
@@ -243,7 +243,7 @@ describe('keyword highlighting', () => {
     expect(result.innerHTML).toContain('class="sra-term"');
   });
 
-  it('marks nothing in a one-line explanation (too short for emphasis)', () => {
+  it('marks nothing when the question came with no phrases', () => {
     const ui = fakeUI();
     const card = createQuestionCard({
       ui, esc, responseSignals: createResponseSignals(), onAnswered: () => {}, onDismissed: () => {},
@@ -295,8 +295,10 @@ describe('keyword highlighting', () => {
 
   it('highlights the fuller fetched explanation too, on the failure path', async () => {
     const ui = fakeUI();
-    const fetchExplanation = vi.fn(async () =>
-      'The measurement apparatus in the laboratory was noisy and imprecise throughout the experiment.');
+    const { rememberCues } = await import('../alcoia/src/content/keyword-highlight.js');
+    const TEXT = 'The measurement apparatus in the laboratory was noisy and imprecise throughout the experiment.';
+    rememberCues(TEXT, { cues: ['noisy and imprecise throughout'] });
+    const fetchExplanation = vi.fn(async () => TEXT);
     const card = createQuestionCard({
       ui, esc, responseSignals: createResponseSignals(), fetchExplanation,
       onAnswered: () => {}, onDismissed: () => {},
@@ -305,25 +307,6 @@ describe('keyword highlighting', () => {
     pick(ui.root, 1);
     rate(ui.root, null);
     await vi.waitFor(() => expect(ui.root.querySelector('.sra-q-explain')?.innerHTML).toContain('sra-term'));
-  });
-
-  it('never wraps more than 4 terms', () => {
-    const ui = fakeUI();
-    const longExplanation = {
-      ...QUESTION,
-      explanation: 'Aardvark biology chemistry dinosaur elephant flamingo giraffe hedgehog '
-        + 'important journey kangaroo lighthouse mountain notebook orchestra painting.',
-    };
-    const card = createQuestionCard({
-      ui, esc, responseSignals: createResponseSignals(), onAnswered: () => {}, onDismissed: () => {},
-    });
-    card.show(longExplanation);
-    pick(ui.root, 1);
-    rate(ui.root, null);
-
-    const count = ui.root.querySelectorAll('.sra-term').length;
-    expect(count).toBeGreaterThanOrEqual(2);
-    expect(count).toBeLessThanOrEqual(4);
   });
 
   it('never introduces unescaped HTML even if the explanation contained markup-like text', () => {

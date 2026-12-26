@@ -1010,6 +1010,9 @@ export async function createHost(deps) {
       if (!resp.ok) { warn(`Server ${resp.status || ''} ${resp.error || ''}`); if (resp.status !== 429) noteGenerationFailure(mode === 'repair' ? 'repair' : mode === 'relate' ? 'relate' : mode === 'explain_more' ? 'explain' : 'summarize'); return null; }
       const j = resp.data;
       if (!j) return null;
+      // The phrases to mark in each version, and in the paragraph (keyword-highlight.js).
+      if (typeof j.summary === 'string') cueModule.rememberCues(j.summary, j);
+      (Array.isArray(j.variants) ? j.variants : []).forEach((v, i) => cueModule.rememberCues(v, { cues: j.variantCues?.[i], passageCues: j.passageCues }));
       const versions = Array.isArray(j.variants) ? j.variants.filter((v) => typeof v === 'string' && v.trim()) : [];
       const entry = versions.length > 1 ? { versions } : (j.summary || j.result || null);
       const result = pickSummaryVersion(cacheKey, entry);
@@ -1307,6 +1310,7 @@ export async function createHost(deps) {
   const { hasRelationCues } = await loadModule('src/content/relation-cues.js');
   const { hasArgumentCues } = await loadModule('src/content/argument-cues.js');
   const keyTermsModule = await loadModule('src/content/key-terms.js');
+  const cueModule = await loadModule('src/content/keyword-highlight.js');
   const carouselPick = await loadModule('src/content/carousel-pick.js');
   // Intelligence-architecture audit, step 5 — same shared id generator
   // intervention-policy.js itself uses for a policy-triggered 'ask', reused
@@ -1957,7 +1961,7 @@ export async function createHost(deps) {
       const plainness = mode === 'relate' ? null : helpsSoFar >= 2 ? 'basic' : helpsSoFar === 1 ? 'plain' : null;
       const style = mode === 'relate' ? null : pickExplanationStyle(mode, identity.knowledgeUnitId, identity.paragraphKey, preferStyles);
       // Sometimes one sentence carries the paragraph; then the explanation is about that sentence, which is marked on
-      // the page, and the card marks no words (key-terms.js says when). Only for a plain explanation of a paragraph on
+      // the page (key-terms.js says when). Only for a plain explanation of a paragraph on
       // the page, and only while "Mark key words when explaining" is on.
       const focusSentence = (mode === 'explain_more' && el && s().autoKeyTerms !== false)
         ? keyTermsModule.centralSentence(text) : null;
@@ -2022,12 +2026,12 @@ export async function createHost(deps) {
       if (shown && style) noteStyleShown(mode, style, identity.paragraphKey);
       if (shown) noteHelpUsed(identity.paragraphKey, mode === 'relate' ? 'relate' : style || '_default');
       if (shown) margin?.remove(identity.paragraphKey); // helped: the mark has done its job
-      // The passage's key words stay marked on the page while the reader works through it (Settings can turn this off;
+      // The passage's key phrases stay marked on the page while the reader works through it (Settings can turn this off;
       // hover shows an x and a click removes a mark). Only when the card is about a paragraph element on the page.
       if (shown && el && s().autoKeyTerms !== false) {
         try {
           const sentenceMarked = focusSentence ? keyTermsModule.markSentence(el, focusSentence) : false;
-          if (!sentenceMarked) keyTermsModule.markKeyTerms(el, keyTermsModule.pickKeyTerms(text, generated));
+          if (!sentenceMarked) keyTermsModule.markKeyTerms(el, cueModule.cuesOf(generated).passageCues);
         } catch (e) { /* marking is optional */ }
       }
       // Remembered so a later transfer check can say whether this explanation carried over (assigned readings only).
@@ -2344,7 +2348,7 @@ export async function createHost(deps) {
   /* "Before you read on" (LearnHarness's predict-then-teach, kept to the reading): once the reader has read every
    * paragraph a later claim rests on, and before they reach it, one short question asks what they expect. They can write
    * it down. Nothing is graded or sent: the words stay in this tab, and come back once, after the paragraph that settles
-   * it, for the reader to compare. Spends the same interruption budget as
+   * it: the reader says whether they still think so, then sees the reading's own sentence. No verdict. Spends the same interruption budget as
    * every content-triggered card (evaluateContentTrigger), never over an open question card, never while snoozed. */
   async function checkPrediction(text) {
     if (!predictions.length || !text) return;
@@ -2354,7 +2358,7 @@ export async function createHost(deps) {
     for (const [settledBy, written] of predictionsWritten) {
       if (!predictionReadUnits.has(settledBy) || ui.hasVisibleQuestionCard() || !s().assistantEnabled || s().showInterventions === false || await snoozeControl.isActive()) continue;
       predictionsWritten.delete(settledBy);
-      questionCard.showExplanation('explain', t('pred.settled', uiLang(), { text: written }), { paragraphKey: `pred-end:${settledBy}`, isPrompt: true, ownWords: true });
+      questionCard.showExplanation('explain', t('pred.settled', uiLang(), { text: written }), { paragraphKey: `pred-end:${settledBy}`, isPrompt: true, ownWords: true, stillThink: { says: predictions.find((x) => x.unitId === settledBy)?.says || '' } });
       return;
     }
     const p = predictionToOffer(predictions, { justRead: unitId, readUnits: predictionReadUnits, shown: predictionsShown });

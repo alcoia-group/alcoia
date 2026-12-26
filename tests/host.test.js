@@ -3346,15 +3346,15 @@ describe('explain / repair generation (Learning Intelligence step 24)', () => {
   describe('key words marked on the page during an explanation', () => {
     const PHOTO = 'Photosynthesis converts light energy into chemical energy, stored as glucose inside the chloroplast of plant cells.';
     const relay = () => {
-      chrome.runtime.sendMessage = vi.fn((msg, cb) => cb({ ok: true, data: { summary: 'Plants turn light energy into chemical energy and keep it as glucose.' } }));
+      chrome.runtime.sendMessage = vi.fn((msg, cb) => cb({ ok: true, data: { summary: 'Plants turn light energy into chemical energy and keep it as glucose.', passageCues: ['into chemical energy'] } }));
     };
-    it('marks the passage words the explanation reuses, on by default', async () => {
+    it('marks the passage phrases that came with the explanation, on by default', async () => {
       relay();
       document.body.innerHTML = `<p id="k">${PHOTO}</p>`;
       const { host } = await createHost(baseDeps());
       expect(await host.onIntervention({ action: 'ask', policyAction: 'explain', evidence: ['because'], interventionId: 'iv_k1' }, {}, document.getElementById('k'), 2)).toBe(true);
       const marks = [...document.querySelectorAll('#k mark.alcoia-key-term')].map((m) => m.textContent.toLowerCase());
-      expect(marks).toContain('chemical energy');
+      expect(marks).toEqual(['into chemical energy']);
       expect(document.getElementById('k').textContent).toBe(PHOTO);
     });
     it('on a long paragraph with a central sentence, explains that sentence, marks it, and marks no words', async () => {
@@ -4358,7 +4358,7 @@ describe('ways of explaining adapt to this learner', () => {
     const { computeKnowledgeUnitId } = await import('../alcoia/src/content/signals/knowledge-unit.js');
     const LATER = 'Buyers with many similar goods in front of them switch to the cheapest one, so a small rise in one price empties that shelf while the others sell out, and the seller learns it quickly.';
     globalThis.__sendMessageImpl = (msg, cb) => (msg.url?.endsWith('/predictions')
-      ? cb({ ok: true, status: 200, data: { predictions: [{ unitId: computeKnowledgeUnitId(LATER), afterUnitIds: [computeKnowledgeUnitId(PARA)], prompt: 'What do you expect when many similar goods are on sale?' }] } })
+      ? cb({ ok: true, status: 200, data: { predictions: [{ unitId: computeKnowledgeUnitId(LATER), afterUnitIds: [computeKnowledgeUnitId(PARA)], prompt: 'What do you expect when many similar goods are on sale?', says: 'A small rise in one price empties that shelf.' }] } })
       : before(msg, cb));
     const { host, setOrchestrator, stopAdaptationSync } = await createHost(deps());
     setOrchestrator({ interventionPolicy: (await import('../alcoia/src/content/intervention-policy.js')).createInterventionPolicy({}) });
@@ -4370,8 +4370,14 @@ describe('ways of explaining adapt to this learner', () => {
     queryAlcoia('.sra-q-skip').click();
     host.onParagraphRead(LATER, 5000, 1);
     await vi.waitFor(() => expect(queryAlcoia('.sra-explain-text')?.textContent).toBe('You expected: “They buy the cheap one”. Do you still think so?'));
-    closeAll();
-    expect(queryAlcoia('.sra-explain-text')).toBeNull();
+    // It is a question, so it is answered: yes or not any more, then the reading's own sentence to compare with.
+    expect(queryAlcoia('.sra-q-skip')).toBeNull();
+    const answers = queryAllAlcoia('.sra-q-still');
+    expect([...answers].map((b) => b.textContent)).toEqual(['Yes', 'Not any more']);
+    answers[1].click();
+    expect(queryAlcoia('.sra-q-span').textContent).toBe('“A small rise in one price empties that shelf.”');
+    queryAlcoia('.sra-q-skip').click();
+    await vi.waitFor(() => expect(queryAlcoia('.sra-explain-text')).toBeNull());
     host.onParagraphRead(LATER, 5000, 1);
     await new Promise((r) => setTimeout(r, 30));
     expect(queryAlcoia('.sra-explain-text')).toBeNull();

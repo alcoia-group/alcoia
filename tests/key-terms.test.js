@@ -1,27 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import { pickKeyTerms, markKeyTerms, clearKeyTerms } from '../alcoia/src/content/key-terms.js';
-
-const PARA = 'Photosynthesis converts light energy into chemical energy, stored as glucose inside the chloroplast of plant cells.';
-const EXPL = 'Plants catch light energy and turn it into chemical energy. They keep that energy as glucose, a kind of sugar.';
-
-describe('pickKeyTerms', () => {
-  it('picks the words the explanation reuses from the passage, phrases first, at most three', () => {
-    const terms = pickKeyTerms(PARA, EXPL);
-    expect(terms.length).toBeGreaterThan(0);
-    expect(terms.length).toBeLessThanOrEqual(3);
-    expect(terms[0]).toBe('chemical energy');
-    expect(terms).toContain('glucose');
-    // never a word inside a phrase already chosen
-    expect(terms).not.toContain('chemical');
-  });
-  it('marks nothing when the explanation shares no word with the passage', () => {
-    expect(pickKeyTerms(PARA, 'Think about how a battery charges up overnight.')).toEqual([]);
-  });
-  it('ignores short and common words', () => {
-    expect(pickKeyTerms('This is about that thing.', 'This is about that thing.')).toEqual([]);
-  });
-});
+import { markKeyTerms, clearKeyTerms } from '../alcoia/src/content/key-terms.js';
 
 describe('markKeyTerms', () => {
   const setup = (html) => { document.body.innerHTML = `<p id="p">${html}</p>`; return document.getElementById('p'); };
@@ -47,6 +26,14 @@ describe('markKeyTerms', () => {
     clearKeyTerms(p);
     expect(p.querySelector('mark')).toBeNull();
     expect(p.textContent).toBe('glucose and glucosesyrup and glucose.');
+  });
+  it('marks a phrase that runs across inline elements, and one click removes all of it', () => {
+    const p = setup('It depends on <em>where you</em> start, always.');
+    expect(markKeyTerms(p, ['depends on where you start'])).toBe(1);
+    const marks = p.querySelectorAll('mark');
+    expect([...marks].map((m) => m.textContent).join('')).toBe('depends on where you start');
+    marks[1].click();
+    expect(p.querySelector('mark')).toBeNull();
   });
   it('adds its style once', () => {
     const p = setup('energy energy');
