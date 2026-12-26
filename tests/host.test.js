@@ -4117,16 +4117,15 @@ describe('scheduled quick checks (probes)', () => {
     host.setCogState('on_pace');
     host.onParagraphRead(long(4), 60000, 4);
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
-    expect(queryAlcoia('.sra-q-answer-input')).toBeNull(); // the first is a pick
-    queryAllAlcoia('.sra-q-option')[0].click();
-    queryAlcoia('.sra-q-skip').click();
-    await vi.waitFor(() => expect(queryAlcoia('.sra-q-answer-input')).not.toBeNull());
+    expect(queryAlcoia('.sra-q-answer-input')).not.toBeNull(); // the first is typed
     expect(queryAlcoia('.sra-q-choices')).toBeNull();
     const box = queryAlcoia('.sra-q-answer-input');
     box.value = 'because of this'; box.dispatchEvent(new Event('input'));
     queryAlcoia('.sra-q-submit-text').click();
     expect(queryAlcoia('.sra-q-confidence')).toBeNull(); // a quick check asks nothing more
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-result')).not.toBeNull());
+    queryAlcoia('.sra-q-skip').click();
+    await vi.waitFor(() => expect(queryAllAlcoia('.sra-q-option').length).toBe(3)); // then a pick
   });
 
   it('the carousel does not ask twice about the same idea: near-identical paragraphs give one question', async () => {
