@@ -3027,6 +3027,22 @@ describe('the explanation_preceded_attempt flag (item DC-2)', () => {
       expect(bodies[0].explanation_preceded_attempt).toBe(true);
     });
 
+    it('a miss put right on a second look sends one outcome, and what follows on that paragraph is not unaided', async () => {
+      const { bodies } = wire();
+      const { host } = await createHost(assignmentDeps());
+      document.body.innerHTML = `<p id="t">${PARA}</p>`;
+      await host.onIntervention({ action: 'ask', evidence: ['because'] }, {}, document.getElementById('t'), 7);
+      queryAlcoia('.sra-q-option[data-index="1"]').click();
+      queryAlcoia('.sra-q-conf-skip').click();
+      queryAlcoia('.sra-q-again').click();
+      queryAlcoia('.sra-q-option[data-index="0"]').click();
+      await vi.waitFor(() => expect(bodies.length).toBe(1));
+      expect(bodies[0]).toMatchObject({ correct: false, explanation_preceded_attempt: false });
+      host.onStruggle(PARA, 7);
+      await vi.waitFor(() => expect(bodies.length).toBe(2)); // the second pick itself sent nothing
+      expect(bodies[1].explanation_preceded_attempt).toBe(true);
+    });
+
     it('a later answer cannot clear recorded assistance: a second question on the explained paragraph is still true', async () => {
       const { bodies } = wire();
       const { host, fetchSummary } = await createHost(assignmentDeps());

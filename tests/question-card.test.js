@@ -1314,10 +1314,27 @@ describe('look again: a second try before the answer', () => {
     expect(root.querySelector('.sra-q-correct')).toBeNull();
     pick(root, 0);
     expect(root.querySelector('.sra-q-result-correct').textContent).toContain("That's it.");
+    // It may have been a guess between what was left, so the question's own explanation follows.
+    expect(root.querySelector('.sra-q-result-correct').textContent).toContain(QUESTION.explanation);
+    expect(root.querySelector('.sra-q-result-correct').textContent).toContain('Written by AI');
     expect(root.querySelector('.sra-q-retry').textContent).not.toContain('Pick again');
     expect(m.onAnswered).toHaveBeenCalledTimes(1);
     expect(m.onAnswered.mock.calls[0][0].correct).toBe(false); // the first answer stands
     expect(m.fetchExplanation).not.toHaveBeenCalled();
+  });
+
+  it('does not say AI wrote an explanation the instructor wrote', () => {
+    const m = make(); miss(m, { ...QUESTION, byInstructor: true });
+    m.ui.root.querySelector('.sra-q-again').click();
+    pick(m.ui.root, 0);
+    expect(m.ui.root.querySelector('.sra-q-result-correct').textContent).not.toContain('Written by AI');
+  });
+
+  it('asks for an explanation after a right second pick only when the question has none of its own', () => {
+    const m = make(); miss(m, { ...QUESTION, explanation: '' });
+    m.ui.root.querySelector('.sra-q-again').click();
+    pick(m.ui.root, 0);
+    expect(m.fetchExplanation).toHaveBeenCalledTimes(1);
   });
 
   it('shows the answer and the explanation after a second miss, or at once with "Just show me"', () => {

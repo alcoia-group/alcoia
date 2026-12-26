@@ -151,10 +151,11 @@ function askWhy(root, question, chosen, confidence, esc, lang, onDone) {
 
 /* A wrong pick, before the answer is shown: "Look again" brings the reading's own sentence and lets the reader choose once
  * more among what is left; "Just show me" goes straight to the answer. The first answer is already recorded as it was, so a
- * right second pick earns nothing: it only means the reader got there by reading, and needs no explanation from a model.
+ * right second pick earns nothing. It may also have been a guess between what was left, so the question's own explanation
+ * follows it (onRight): the one made with the question, so normally no model call.
  * Not offered when there is no cited sentence, or when the sentence is the answer itself (a gap to fill). */
 const canLookAgain = (question) => Boolean(question.span && question.span.trim()) && !/_{3,}/.test(question.q);
-function offerSecondTry(root, question, chosen, confidence, esc, lang, onReveal) {
+function offerSecondTry(root, question, chosen, confidence, esc, lang, onReveal, onRight) {
   const body = root.querySelector('.sra-popup-body');
   if (!body) { onReveal(chosen); return; }
   const options = [...root.querySelectorAll('.sra-q-option')];
@@ -184,8 +185,13 @@ function offerSecondTry(root, question, chosen, confidence, esc, lang, onReveal)
         step.firstChild.textContent = t('res.passageSays', lang); // no longer an instruction to pick
         const note = document.createElement('div');
         note.className = 'sra-q-result sra-q-result-correct';
-        note.innerHTML = `<span class="sra-q-check" aria-hidden="true">✓</span><strong>${esc(t('retry.right', lang))}</strong>`;
+        note.innerHTML = `<span class="sra-q-check" aria-hidden="true">✓</span><strong>${esc(t('retry.right', lang))}</strong>${question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc, question.cues || [])}` : ''}`;
+        if (question.explanation && !question.byInstructor) {
+          note.dataset.aiGenerated = 'true';
+          note.insertAdjacentHTML('beforeend', `<div class="sra-q-about">${esc(t('card.byAi', lang))}</div>`);
+        }
         body.appendChild(note);
+        if (!question.explanation) onRight?.();
       };
     }
     left[0]?.focus?.({ preventScroll: true });
@@ -549,7 +555,8 @@ export function createQuestionCard(deps = {}) {
               if (reason && onReason) { try { onReason(record, reason); } catch (e) { /* never affects the card */ } }
               reveal(reason);
             });
-          } else if (canLookAgain(question)) offerSecondTry(root, question, selected, confidence, esc, lang, (picked) => reveal(null, picked));
+          } else if (canLookAgain(question)) offerSecondTry(root, question, selected, confidence, esc, lang, (picked) => reveal(null, picked),
+            () => { if (fetchExplanation) offerExplanation(root, requestExplanation(question, fetchExplanation, record.misconception), esc, lang); });
           else reveal(null);
         } else revealAnswer(root, question, selected, confidence, esc, lang);
 

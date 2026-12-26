@@ -1491,6 +1491,9 @@ export async function createHost(deps) {
         questionLevel: record.level,
         ...(transferPending ? { transferCheck: transferPending.tier } : {}),
       });
+      // A miss or an "I don't know" ends with the answer on screen, whether or not a fuller explanation was fetched (a right
+      // second look fetches none). So a later right answer about this paragraph in this session is not an unaided one.
+      if (record.paragraphKey && (record.correct === false || record.dontKnow === true)) assistedKeys.add(record.paragraphKey);
       if (transferPending) {
         // How a transfer check turned out, counted anonymously (carried over, one more try, or did not carry over).
         Promise.resolve(submitted).then((r) => { if (['carried', 'retry', 'did_not_carry'].includes(r?.transfer)) poolAdd('transfer_result', r.transfer); }).catch(() => {});
