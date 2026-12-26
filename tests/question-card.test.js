@@ -1258,6 +1258,7 @@ describe('what made you pick that one: asked only when the reader was sure and w
     const { ui, missSure } = make();
     missSure(); tap(ui, 'before'); missSure(); tap(ui, 'before'); missSure();
     expect(ui.root.querySelector('.sra-q-say')).toBeNull();
+    ui.root.querySelector('.sra-q-say-show').click();
     expect(ui.root.querySelector('.sra-q-correct')).toBeTruthy();
   });
 });
@@ -1290,5 +1291,66 @@ describe('an explanation written by a person', () => {
     expect(ui.root.textContent).toContain('From your instructor');
     expect(ui.root.querySelector('a')).toBeNull();
     expect(card.showSource({ id: 's3', type: 'link', body: '', url: null })).toBe(false);
+  });
+});
+
+describe('look again: a second try before the answer', () => {
+  const make = (over = {}) => {
+    const ui = fakeUI();
+    const onAnswered = vi.fn(); const onDismissed = vi.fn(); const onUnclear = vi.fn();
+    const fetchExplanation = vi.fn(async () => 'The longer explanation.');
+    const card = createQuestionCard({ ui, esc, responseSignals: createResponseSignals(), onAnswered, onDismissed, onUnclear, fetchExplanation, ...over });
+    return { ui, card, onAnswered, onDismissed, onUnclear, fetchExplanation };
+  };
+  const miss = (m, q = QUESTION, ctx) => { m.card.show(q, ctx); pick(m.ui.root, 1); rateOnly(m.ui.root, 'low'); };
+
+  it('gives nothing away until asked, then brings the sentence; a right second pick is not recorded and needs no model', () => {
+    const m = make(); miss(m);
+    const { root } = m.ui;
+    expect(root.querySelector('.sra-q-correct')).toBeNull();
+    expect(root.querySelector('.sra-q-span')).toBeNull();
+    root.querySelector('.sra-q-again').click();
+    expect(root.querySelector('.sra-q-span').textContent).toContain(QUESTION.span);
+    expect(root.querySelector('.sra-q-correct')).toBeNull();
+    pick(root, 0);
+    expect(root.querySelector('.sra-q-result-correct').textContent).toContain("That's it.");
+    expect(m.onAnswered).toHaveBeenCalledTimes(1);
+    expect(m.onAnswered.mock.calls[0][0].correct).toBe(false); // the first answer stands
+    expect(m.fetchExplanation).not.toHaveBeenCalled();
+  });
+
+  it('shows the answer and the explanation after a second miss, or at once with "Just show me"', () => {
+    let m = make(); miss(m);
+    m.ui.root.querySelector('.sra-q-again').click();
+    pick(m.ui.root, 1); // the first wrong pick stays closed
+    expect(m.ui.root.querySelector('.sra-q-correct')).toBeNull();
+    pick(m.ui.root, 2);
+    expect(m.ui.root.querySelector('.sra-q-correct').dataset.index).toBe('0');
+    expect(m.fetchExplanation).toHaveBeenCalledTimes(1);
+    expect(m.onAnswered).toHaveBeenCalledTimes(1);
+    m = make(); miss(m);
+    m.ui.root.querySelector('.sra-q-say-show').click();
+    expect(m.ui.root.querySelector('.sra-q-correct')).toBeTruthy();
+  });
+
+  it('is not offered when the sentence is the answer itself, or in a quick check', () => {
+    let m = make(); miss(m, { ...QUESTION, q: 'The link is _____ in the data.' });
+    expect(m.ui.root.querySelector('.sra-q-again')).toBeNull();
+    m = make(); m.card.show(QUESTION, { carousel: { index: 0, total: 1, onNext: () => {}, onStop: () => {} } });
+    pick(m.ui.root, 1);
+    expect(m.ui.root.querySelector('.sra-q-again')).toBeNull();
+    expect(m.ui.root.querySelector('.sra-q-correct')).toBeTruthy();
+  });
+
+  it('an unclear question is not an answer, not a miss and not a dismissal', () => {
+    const m = make(); m.card.show(QUESTION);
+    m.ui.root.querySelector('.sra-q-unclear').click();
+    expect(m.onUnclear.mock.calls[0][0]).toBe(QUESTION);
+    expect(m.onAnswered).not.toHaveBeenCalled();
+    expect(m.onDismissed).not.toHaveBeenCalled();
+    expect(m.ui.root.textContent).toContain("This one won't count.");
+    expect(m.ui.root.querySelector('.sra-q-options')).toBeNull();
+    m.card.show(QUESTION); pick(m.ui.root, 0); rateOnly(m.ui.root, null);
+    expect(m.ui.root.querySelector('.sra-q-unclear')).toBeNull(); // answered: too late to say so
   });
 });

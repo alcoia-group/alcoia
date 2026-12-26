@@ -125,12 +125,14 @@ export function createBetaFeedback(opts = {}) {
   }
 
   // Sends one answer. Returns true when the server stored it.
-  async function send(kind, answer, { card = null, situation = null, note = null } = {}) {
+  async function send(kind, answer, { card = null, situation = null, note = null, questionId = null } = {}) {
     try {
       const s = await session();
       if (!s || !postUrl || !fetchImpl) return false;
       const details = kind === 'wrong_moment' ? { ...triggerOf(card), ...(situation ? { situation } : {}) }
-        : kind === 'interruptions' ? interruptionCounts() : {};
+        : kind === 'interruptions' ? interruptionCounts()
+          // The question's own id, only in an assigned reading, where the server made it. Nothing about a web page.
+          : kind === 'unclear_question' && assignmentId && questionId ? { questionId } : {};
       Object.keys(details).forEach((k) => details[k] === undefined && delete details[k]);
       const body = {
         surface, kind, answer, details,
@@ -147,5 +149,11 @@ export function createBetaFeedback(opts = {}) {
     } catch (e) { return false; }
   }
 
-  return { noteCard, noteDetector, noteClosed, noteSnooze, noteQuietStage, interruptionCounts, list, shouldAsk, markAsked, turnOff, send, triggerOf };
+  // "This question is unclear". Respects the reader's beta-questions switch and whether the beta is open.
+  async function sendUnclear(questionId) {
+    if (storage && (await sget(SETTING_KEY, true)) === false) return false;
+    return (await open()) ? send('unclear_question', 'yes', { questionId }) : false;
+  }
+
+  return { sendUnclear, noteCard, noteDetector, noteClosed, noteSnooze, noteQuietStage, interruptionCounts, list, shouldAsk, markAsked, turnOff, send, triggerOf };
 }

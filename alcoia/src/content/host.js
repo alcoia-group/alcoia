@@ -1384,6 +1384,11 @@ export async function createHost(deps) {
     fetchExplanation: (spanText, extra = {}) => fetchSummary(spanText, 'explain_more', '', { misconception: extra.misconception, style: extra.style }),
     // Sent after the answer itself, which is already recorded: one of three words, assigned readings only.
     onReason: (record, reason) => submitReason({ questionId: record.questionId, interventionId: record.interventionId, reason }),
+    // BETA-FEEDBACK: the question's id only, no account, and only while the reader has beta questions on.
+    onUnclear: (question, record) => {
+      if (record?.interventionId) pendingTransfer.delete(record.interventionId); // a transfer check that was never really asked
+      betaFeedback?.sendUnclear?.(question?.id ?? null);
+    },
     fetchGrading, // item 43 — free_recall/scenario only; question-card.js itself never calls this for recognition or adversarial
     onAnswered: (record) => {
       let answeredCard = null;

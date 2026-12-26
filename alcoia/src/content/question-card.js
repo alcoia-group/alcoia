@@ -149,6 +149,48 @@ function askWhy(root, question, chosen, confidence, esc, lang, onDone) {
   step.querySelector('.sra-q-say-show').onclick = () => done(null);
 }
 
+/* A wrong pick, before the answer is shown: "Look again" brings the reading's own sentence and lets the reader choose once
+ * more among what is left; "Just show me" goes straight to the answer. The first answer is already recorded as it was, so a
+ * right second pick earns nothing: it only means the reader got there by reading, and needs no explanation from a model.
+ * Not offered when there is no cited sentence, or when the sentence is the answer itself (a gap to fill). */
+const canLookAgain = (question) => Boolean(question.span && question.span.trim()) && !/_{3,}/.test(question.q);
+function offerSecondTry(root, question, chosen, confidence, esc, lang, onReveal) {
+  const body = root.querySelector('.sra-popup-body');
+  if (!body) { onReveal(chosen); return; }
+  const options = [...root.querySelectorAll('.sra-q-option')];
+  for (const btn of options) {
+    btn.disabled = true;
+    btn.classList.remove('sra-q-selected');
+    if (Number(btn.dataset.index) === chosen) btn.classList.add('sra-q-wrong');
+  }
+  const step = document.createElement('div');
+  step.className = 'sra-q-result sra-q-result-wrong sra-q-retry';
+  step.innerHTML = `<strong>${esc(calibratedLine(false, confidence, lang) || t('res.notQuite', lang))}</strong>
+    <div class="sra-q-retry-actions"><button type="button" class="sra-btn sra-btn-primary sra-q-again">${esc(t('retry.again', lang))}</button>
+    <button type="button" class="sra-q-say-show">${esc(t('say.show', lang))}</button></div>`;
+  body.appendChild(step);
+  step.querySelector('.sra-q-say-show').onclick = () => { step.remove(); onReveal(chosen); };
+  step.querySelector('.sra-q-again').onclick = () => {
+    step.className = 'sra-q-says sra-q-retry';
+    step.innerHTML = `${esc(t('retry.sentence', lang))}<div class="sra-q-span">“${esc(question.span)}”</div>`;
+    const left = options.filter((b) => Number(b.dataset.index) !== chosen);
+    for (const btn of left) {
+      btn.disabled = false;
+      btn.onclick = () => {
+        const pick = Number(btn.dataset.index);
+        if (pick !== question.answerIndex) { step.remove(); onReveal(pick); return; }
+        for (const b of options) b.disabled = true;
+        btn.classList.add('sra-q-correct');
+        const note = document.createElement('div');
+        note.className = 'sra-q-result sra-q-result-correct';
+        note.innerHTML = `<span class="sra-q-check" aria-hidden="true">✓</span><strong>${esc(t('retry.right', lang))}</strong>`;
+        body.appendChild(note);
+      };
+    }
+    left[0]?.focus?.({ preventScroll: true });
+  };
+}
+
 /* Wrong answers are not scolded. The reader gets the correct option marked,
  * the sentence it came from, and an offer of a fuller explanation. */
 // The id the answer is reported under: the one the server gave the question. The server's column is a uuid and refuses
@@ -178,6 +220,7 @@ export function createQuestionCard(deps = {}) {
     onAnswered,         // (record) => void — hands the signal to the engine
     onDismissed,        // (record) => void
     onKnown,            // (record) => void — "I know this": leaves without a dismissal and without credit
+    onUnclear,          // (question, record) => void: the reader says the question itself is unclear. Not an answer, a miss or a dismissal
     onReason,           // (record, reason) => void: why they were sure of a wrong answer (WRONG_REASONS)
     onSnooze,           // (durationMs, label) => void — item 18
     onSelfReport,       // (subtype) => void — item 13a, affordance 3 (active surfacing)
@@ -312,6 +355,7 @@ export function createQuestionCard(deps = {}) {
         ${bodyInner}
         ${selfReport}
         ${why.html}
+        ${onUnclear ? `<button type="button" class="sra-q-unclear">${esc(L('card.unclear'))}</button>` : ''}
       </div>
       <div class="sra-popup-divider"></div>
       <div class="sra-actions">
@@ -362,6 +406,26 @@ export function createQuestionCard(deps = {}) {
     }
 
     const body = root.querySelector('.sra-popup-body');
+
+    // "This question is unclear": the question is at fault, so nothing is held against the reader. In a run of quick
+    // checks the next one comes.
+    const unclearBtn = root.querySelector('.sra-q-unclear');
+    if (unclearBtn) {
+      unclearBtn.onclick = () => {
+        if (committed) return;
+        committed = true;
+        root._restore = null; ui.touchPinned?.(root);
+        const record = responseSignals.dismiss(interventionId);
+        try { onUnclear(question, record); } catch (e) { /* optional */ }
+        for (const el of root.querySelectorAll('.sra-q-options, .sra-q-freetext, .sra-q-confidence, .sra-self-report-inline, .sra-q-why, .sra-q-submit-text, .sra-q-snooze-toggle')) el.remove();
+        unclearBtn.remove();
+        const note = document.createElement('div');
+        note.className = 'sra-q-result sra-q-result-dontknow';
+        note.innerHTML = `<strong>${esc(L('res.unclear'))}</strong>`;
+        body.appendChild(note);
+        finish();
+      };
+    }
 
     /* The moment a reader most wants to pause reminders is the moment one
      * has just appeared (the project notes, snooze) — but it stays offered after
@@ -415,6 +479,7 @@ export function createQuestionCard(deps = {}) {
     }
 
     function finish() {
+      root.querySelector('.sra-q-unclear')?.remove();
       root.querySelector('.sra-q-dontknow')?.remove(); // answered: "I don't know" no longer applies
       const skip = root.querySelector('.sra-q-skip');
       if (skip) {
@@ -470,8 +535,8 @@ export function createQuestionCard(deps = {}) {
         if (record && onAnswered) onAnswered(record);
 
         if (record && !record.correct && !carousel) {
-          const reveal = (reason) => {
-            revealAnswer(root, question, selected, confidence, esc, lang);
+          const reveal = (reason, picked = selected) => {
+            revealAnswer(root, question, picked, confidence, esc, lang);
             // They misread it: the sentence is the explanation, and no model is asked for another one.
             if (reason === 'misread' || !fetchExplanation) return;
             offerExplanation(root, requestExplanation(question, fetchExplanation, record.misconception, reason), esc, lang);
@@ -483,7 +548,8 @@ export function createQuestionCard(deps = {}) {
               if (reason && onReason) { try { onReason(record, reason); } catch (e) { /* never affects the card */ } }
               reveal(reason);
             });
-          } else reveal(null);
+          } else if (canLookAgain(question)) offerSecondTry(root, question, selected, confidence, esc, lang, (picked) => reveal(null, picked));
+          else reveal(null);
         } else revealAnswer(root, question, selected, confidence, esc, lang);
 
         finish();

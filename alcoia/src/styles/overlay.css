@@ -869,6 +869,14 @@
 :host([data-sra-dark]) #sra-color-picker { background: #1e2422 !important; border-color: rgba(255,255,255,0.08) !important; }
 
 /* "Why am I seeing this?": a small text button under a card's content that opens one plain sentence. Closed by default. */
+.sra-q-unclear {
+  display: block; margin: 8px 0 0; background: none; border: 0; padding: 0; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--alc-muted); text-decoration: underline; text-underline-offset: 2px;
+}
+.sra-q-unclear:hover, .sra-q-unclear:focus-visible { color: var(--alc-accent); }
+.sra-q-retry-actions { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.sra-q-retry-actions .sra-btn { flex: none; }
+.sra-q-retry-actions .sra-q-say-show { padding: 0; }
 .sra-q-why { margin: 10px 0 0; }
 .sra-q-why-toggle {
   background: none; border: 0; padding: 0; cursor: pointer;

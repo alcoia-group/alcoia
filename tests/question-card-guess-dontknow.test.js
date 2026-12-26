@@ -51,6 +51,7 @@ describe('wrong pick', () => {
     createQuestionCard({ ui, esc, responseSignals: createResponseSignals(), onAnswered: () => {}, onDismissed: () => {}, fetchExplanation }).show({ ...Q, mistakes: undefined });
     ui.root.querySelector('.sra-q-option[data-index="1"]').click();
     ui.root.querySelector('.sra-q-conf-btn[data-conf="low"]').click();
+    ui.root.querySelector('.sra-q-say-show').click();
     expect(fetchExplanation).toHaveBeenCalledWith(Q.span);
   });
 });

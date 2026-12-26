@@ -103,3 +103,8 @@ Every answer given on a card was reported with a made-up `question_id` (`q-` and
 - `markKeyTerms` marks a phrase across bold or italic text; one click removes all of it.
 - "You expected: ... Do you still think so?" has two answers (Yes, Not any more). Either one shows the reading's own sentence (`says` on a prediction), with no verdict; nothing is kept or sent. The new string is in 12 languages, not reviewed by native speakers.
 - Whether the real model picks good phrases is unmeasured.
+
+## 26 December 2026 (night): look again, and an unclear question
+- **A second try before the answer** (`question-card.js` `offerSecondTry`): after a wrong multiple-choice pick the card says "Not quite." and offers "Look again" (the cited sentence, and one more pick among what is left) or "Just show me". The first answer is already recorded and stands; the second pick is never sent and earns nothing. A right second pick asks no model for an explanation. Not in a quick check, not for a gap to fill (the sentence is the answer), and not on top of "What made you pick that one?".
+- **"This question is unclear"** (`onUnclear`): not an answer, a miss or a dismissal. BETA-FEEDBACK `unclear_question`, with the question's id in an assigned reading only, and only while the reader's beta questions are on.
+- New strings in 12 languages, not reviewed by native speakers.
