@@ -2555,8 +2555,15 @@ export async function createHost(deps) {
       const climbed = rung === 'free_recall' || rung === 'scenario';
       const shaky = estimate?.level === 'needs_help' || rung === 'recognition';
       const type = c.question.open === true && !shaky && supportedQuestionLevels().includes('free_recall')
-        && (climbed || (!probe.lastTyped && c.question.held !== true));
+        && (climbed || !probe.lastTyped);
       if (type) c.question = Object.assign(c.question, { level: 'free_recall' });
+      // Every other typed check, and always when the question is about a common wrong belief, gives one of its wrong choices
+      // as Sam's answer for the reader to put right: spotting a mistake is a use of the idea that nobody can guess at.
+      if (type && (c.question.held === true || !probe.lastSam)) {
+        const wrong = c.question.options.filter((_, i) => i !== c.question.answerIndex);
+        c.question.samSays = wrong[Math.min(wrong.length - 1, Math.floor(random() * wrong.length))];
+      }
+      if (type) probe.lastSam = !!c.question.samSays;
       probe.lastTyped = type;
     }
     if (!(await goodMoment(null, decision))) return true; // no pause came: dropped, and still due at the next paragraph
