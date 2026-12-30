@@ -342,6 +342,10 @@ export function createQuestionCard(deps = {}) {
           <div class="sra-q-answer-count"><span class="sra-q-answer-count-num">0</span>/${MAX_ANSWER_CHARS}</div>
         </div>`;
 
+    // "Suppose Sam answers ...": a wrong answer from someone made up, to catch and put right in the reader's own words. Always
+    // worded as a supposition, so nobody takes it for the reading's claim or Alcoia's.
+    const samSays = level === 'free_recall' && typeof question.samSays === 'string' ? question.samSays.trim() : '';
+
     // A typed question has to be tried: recalling is what makes an idea stay, and with choices in view nobody types. The way
     // down is "I don't know", which brings the same question with its choices; the answer then counts as a pick, not a miss.
     // A reader who closed the last two typed cards untried gets the button for the choices straight away.
@@ -377,6 +381,7 @@ export function createQuestionCard(deps = {}) {
         ${contextLine}
         ${carousel && carousel.total > 1 ? `<div class="sra-q-context">${esc(L('card.ofTotal', { n: carousel.index + 1, total: carousel.total }))}</div>` : ''}
         <div class="sra-q-text">${esc(question.q)}</div>
+        ${samSays ? `<div class="sra-q-said"><div class="sra-q-about">${esc(L('sam.says'))}</div>“${esc(samSays)}”</div><div class="sra-q-tell">${esc(L('sam.tell'))}</div>` : ''}
         ${bodyInner}
         ${canShowChoices && typedClosed >= 2 ? `<button type="button" class="sra-q-choices">${esc(L('card.showChoices'))}</button>` : ''}
         ${selfReport}
@@ -670,6 +675,7 @@ export function createQuestionCard(deps = {}) {
               question: question.q,
               answer: answerText,
               level,
+              ...(samSays ? { claim: samSays } : {}),
             }) || graded;
           }
         } catch (e) { /* graded stays 'unknown' */ }

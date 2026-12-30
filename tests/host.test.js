@@ -4119,6 +4119,7 @@ describe('scheduled quick checks (probes)', () => {
     await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
     expect(queryAlcoia('.sra-q-answer-input')).not.toBeNull(); // the first is typed
     expect(queryAlcoia('.sra-q-choices')).toBeNull();
+    expect(queryAlcoia('.sra-q-said').textContent).toMatch(/“[bc]”$/); // Sam gives one of the wrong choices, never the right one
     const box = queryAlcoia('.sra-q-answer-input');
     box.value = 'because of this'; box.dispatchEvent(new Event('input'));
     queryAlcoia('.sra-q-submit-text').click();

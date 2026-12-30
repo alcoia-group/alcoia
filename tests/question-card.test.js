@@ -523,6 +523,32 @@ describe('free-text levels (item 43)', () => {
     expect(onAnswered.mock.calls[0][0]).toMatchObject({ level: 'recognition', correct: true, interventionId: 'iv_1' });
   });
 
+  it('shows Sam\'s wrong answer to put right, sends it with the check, and drops it when the choices are asked for', async () => {
+    const ui = fakeUI();
+    const fetchGrading = vi.fn(async () => ({ verdict: 'correct', span: QUESTION.span }));
+    const card = createQuestionCard({ ui, esc, responseSignals: createResponseSignals(), fetchGrading, onAnswered: vi.fn(), onDismissed: vi.fn() });
+    const wrong = QUESTION.options.find((_, i) => i !== QUESTION.answerIndex);
+    const sam = { ...QUESTION, level: 'free_recall', samSays: `${wrong}<i>` };
+    card.show(sam, { interventionId: 'iv_1' });
+    const said = ui.root.querySelector('.sra-q-said');
+    expect(said.textContent).toMatch(/^Suppose Sam answers:/); // never a bare statement: nobody may take it for the reading
+    expect(said.textContent).toContain(wrong);
+    expect(said.querySelector('i')).toBeNull();
+    ui.root.querySelector('.sra-q-dontknow').click();
+    expect(ui.root.querySelector('.sra-q-said')).toBeNull();
+    expect(ui.root.querySelectorAll('.sra-q-option').length).toBe(QUESTION.options.length);
+
+    card.show(sam, { interventionId: 'iv_2' });
+    const box = ui.root.querySelector('.sra-q-answer-input');
+    box.value = 'No, because'; box.dispatchEvent(new Event('input'));
+    ui.root.querySelector('.sra-q-submit-text').click();
+    ui.root.querySelector('[data-conf="low"]').click();
+    await vi.waitFor(() => expect(fetchGrading).toHaveBeenCalled());
+    expect(fetchGrading.mock.calls[0][0].claim).toBe(`${wrong}<i>`);
+    card.show({ ...QUESTION, level: 'free_recall' }, { interventionId: 'iv_3' });
+    expect(ui.root.querySelector('.sra-q-said')).toBeNull();
+  });
+
   it('offers the choices straight away once two typed questions in a row were closed untried, until one is tried', async () => {
     const ui = fakeUI();
     const card = createQuestionCard({ ui, esc, responseSignals: createResponseSignals(), onAnswered: () => {}, onDismissed: () => {}, fetchGrading: async () => ({ verdict: 'correct', span: QUESTION.span }) });
