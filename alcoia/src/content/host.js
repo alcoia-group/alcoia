@@ -1294,8 +1294,20 @@ export async function createHost(deps) {
       root.querySelector('.sra-q-tell').textContent = t('back.none', lang);
       root.querySelector('.sra-q-text')?.remove();
     };
+    bringIntoView(el);
     showPopup(root);
     return true;
+  }
+
+  // Only when the paragraph is not already comfortably on screen. A PDF paragraph is not an element of the page itself.
+  function bringIntoView(el) {
+    try {
+      const r = el.getBoundingClientRect();
+      if (r.top >= 60 && r.bottom <= window.innerHeight * 0.75) return;
+      const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+      if (el.isConnected) el.scrollIntoView({ block: r.height > window.innerHeight * 0.6 ? 'start' : 'center', behavior });
+      else window.scrollBy({ top: r.top - window.innerHeight * 0.25, behavior });
+    } catch (e) { /* the card still says what to do */ }
   }
 
   const SELF_REPORT_FINGERPRINT = 'sra-self-report';

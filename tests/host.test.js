@@ -3310,6 +3310,18 @@ describe('self-report (item 13a)', () => {
       expect(queryAlcoia('.sra-q-tell').textContent).toContain('No question here right now');
     });
 
+    it('brings the paragraph back when they have scrolled past it, and leaves the page alone when it is in view', async () => {
+      const { host, el } = await setup([Q]);
+      el.scrollIntoView = vi.fn();
+      el.getBoundingClientRect = () => ({ top: -900, bottom: -700, height: 200 });
+      await host.onIntervention(NUDGE, { isSelfReported: true }, el, 3);
+      expect(el.scrollIntoView).toHaveBeenCalledTimes(1);
+      queryAlcoia('.sra-close-btn').click();
+      el.getBoundingClientRect = () => ({ top: 100, bottom: 300, height: 200 });
+      await host.onIntervention(NUDGE, { isSelfReported: true }, el, 3);
+      expect(el.scrollIntoView).toHaveBeenCalledTimes(1);
+    });
+
     it('never comes from something Alcoia guessed', async () => {
       const { host, el } = await setup([Q]);
       await host.onIntervention({ action: 'nudge', policyAction: 'attention' }, { isSelfReported: false }, el, 3);
