@@ -2584,6 +2584,7 @@ export async function createHost(deps) {
    * the run (one dismissal for the back-off, none for the rest). Each answer sends its own outcome (type 'probe').
    * Returns true when a carousel was started (it then owns the rest), false when no stored question exists. */
   const PROBE_CAROUSEL_CAP = 3;
+  const MAX_LOOKED = 8; // paragraphs looked up in one run: the server allows 10 in 10 seconds
   const LOOK_FURTHER = 3; // stored questions looked at beyond the number shown, to find one worth asking
   async function runProbeCarousel(choices, first, decision) {
     if (!assignmentId) return false;
@@ -2592,12 +2593,19 @@ export async function createHost(deps) {
     // that repeats an idea already in the run, falls through to the next.
     const order = carouselPick.orderCandidates(choices.map((c) => ({ ...c, hasEvidence: learnerEstimates.has(c.identity?.knowledgeUnitId) })), size);
     const queue = [];
+    const related = []; // about an idea already in the run, from another side
+    let looked = 0;
     for (const c of order) {
-      if (queue.length >= size + LOOK_FURTHER) break;
-      if (queue.some((k) => carouselPick.sameIdea(k.text, c.text))) continue;
+      if (queue.length >= size + LOOK_FURTHER || looked >= MAX_LOOKED) break;
+      looked += 1;
       const qs = await fetchQuestions(c.text, { bankOnly: true });
-      if (qs.length) queue.push({ ...c, question: pickVariant(qs) });
+      if (!qs.length) continue;
+      const item = { ...c, question: pickVariant(qs) };
+      const against = [...queue, ...related].map((k) => carouselPick.compare(k, item));
+      if (against.includes('repeat')) continue;
+      (against.includes('related') ? related : queue).push(item);
     }
+    while (queue.length < size && related.length) queue.push(related.shift());
     if (!queue.length) return false;
     // A question that catches something people commonly believe before they read comes first (`held`, set when the
     // questions are made). Asking a reader what they already had right teaches them nothing.
@@ -2618,7 +2626,8 @@ export async function createHost(deps) {
       // as Sam's answer for the reader to put right: spotting a mistake is a use of the idea that nobody can guess at.
       if (type && (c.question.held === true || !probe.lastSam)) {
         const wrong = c.question.options.filter((_, i) => i !== c.question.answerIndex);
-        c.question.samSays = wrong[Math.min(wrong.length - 1, Math.floor(random() * wrong.length))];
+        // The server names the mistake people really make (`sam`); without it, either wrong choice.
+        c.question.samSays = wrong.includes(c.question.sam) ? c.question.sam : wrong[Math.min(wrong.length - 1, Math.floor(random() * wrong.length))];
       }
       if (type) probe.lastSam = !!c.question.samSays;
       probe.lastTyped = type;

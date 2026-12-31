@@ -4219,6 +4219,35 @@ describe('scheduled quick checks (probes)', () => {
     expect(queryAlcoia('.sra-popup-body').textContent).not.toMatch(/1 of [0-9]/);
   });
 
+  it('with the server naming ideas, the run covers different ones first and Sam makes the mistake it names', async () => {
+    const wanted = { 0: ['n1'], 1: ['n1'], 2: ['n1'], 3: ['n1'], 4: ['n2'] };
+    chrome.runtime.sendMessage = vi.fn((msg, cb) => globalThis.__sendMessageImpl(msg, cb));
+    globalThis.__sendMessageImpl = (msg, cb) => {
+      if (!msg.url?.includes('/api/questions')) { cb({ ok: true, data: {} }); return; }
+      const i = TOPICS.findIndex((t) => msg.body.text.startsWith(t));
+      cb({ ok: true, data: { questions: [{ q: `Why ${i}?`, options: ['a', 'b', 'c'], answerIndex: 0, explanation: 'e', span: `a real span ${i}`, open: true, ideas: wanted[i], sam: 'c' }] } });
+    };
+    mockProxyFetch(vi.fn(() => ({ ok: true, status: 200, data: { candidates: [], estimates: [], recorded: true } })));
+    vi.stubGlobal('ALCOIA_CONFIG', { ...self.ALCOIA_CONFIG, QUESTION_LEVELS_SUPPORTED: ['recognition', 'free_recall'] });
+    const host = await build();
+    const long = (i) => `${distinctPara(i)} ${distinctPara(i)}`;
+    host.setCogState('struggling');
+    for (let i = 0; i < 4; i += 1) { host.onParagraphRead(long(i), 60000, i); await flush(); }
+    host.setCogState('on_pace');
+    host.onParagraphRead(long(4), 60000, 4);
+    await vi.waitFor(() => expect(queryAlcoia('.sra-q-text')).not.toBeNull());
+    const asked = [queryAlcoia('.sra-q-text').textContent];
+    expect(queryAlcoia('.sra-q-said').textContent).toMatch(/“c”$/);
+    const box = queryAlcoia('.sra-q-answer-input');
+    box.value = 'because of this'; box.dispatchEvent(new Event('input'));
+    queryAlcoia('.sra-q-submit-text').click();
+    await vi.waitFor(() => expect(queryAlcoia('.sra-q-result')).not.toBeNull());
+    queryAlcoia('.sra-q-skip').click();
+    await vi.waitFor(() => expect(queryAlcoia('.sra-popup-body').textContent).toMatch(/2 of 2/));
+    asked.push(queryAlcoia('.sra-q-text').textContent);
+    expect(asked.some((t) => t.includes('Why 4?'))).toBe(true); // the only one about another idea
+  });
+
   it('closing a carousel card early ends the run: no further question appears', async () => {
     const { calls } = setup({ bank: true });
     const host = await build();

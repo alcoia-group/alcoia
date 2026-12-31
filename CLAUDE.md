@@ -143,3 +143,6 @@ A typed quick check can give one of the question's own wrong choices as the answ
 
 ## 31 December 2026: "lost focus" gives a way back in
 Pressing "Not interested / lost focus" only outlined the paragraph. Now a card (`showWayBack` in `host.js`) shows the sentence that mattered in the part before (`centralSentence`, no model), then one thing to find in this paragraph: its stored question when that makes sense without choices (`open`), else "Read just this paragraph. Then one question." "I've read it" asks it (`askAbout`; a model call only if nothing is stored, and only on that press). Only for the reader's own word, never for something Alcoia guessed: do not add detection of boredom. Four new strings in 12 languages, not reviewed by native speakers.
+
+## 31 December 2026: quick checks use what the server knows about the text
+A stored question may carry `ideas` (which ideas its paragraph states) and `sam` (the wrong answer worth giving as Sam's). `runProbeCarousel` covers different ideas first and comes back to the same one only when the run would be short (`compare` in `carousel-pick.js`). Without them (older server, no claim map) shared words and a random wrong choice decide, as before. At most 8 paragraphs are looked up in a run.
