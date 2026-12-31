@@ -33,6 +33,17 @@ export function overlap(a, b) {
 
 export const sameIdea = (a, b) => overlap(a, b) >= SIMILAR_AT;
 
+/* Two paragraphs that already have their stored question. The server knows which ideas each one states (`question.ideas`), which
+ * beats counting shared words: 'repeat' (drop it), 'related' (another side of one idea: only when the run would be short)
+ * or 'different'. Without the server's answer for both, the words decide. */
+export function compare(a, b) {
+  const A = a.question?.ideas;
+  const B = b.question?.ideas;
+  if (!Array.isArray(A) || !Array.isArray(B) || !A.length || !B.length) return sameIdea(a.text, b.text) ? 'repeat' : 'different';
+  if (!A.some((x) => B.includes(x))) return 'different';
+  return sameIdea(a.text, b.text) ? 'repeat' : 'related';
+}
+
 /* candidates: [{ text, hasEvidence? }] in reading order. Returns all of them, best picks first: up to `cap` spread-out,
  * not-repeating picks, then the rest in reading order (the caller walks the list until it has enough questions, so a
  * paragraph with no stored question just falls through to the next). The caller still skips repeats among what it keeps. */

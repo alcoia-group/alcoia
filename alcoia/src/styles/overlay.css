@@ -892,6 +892,7 @@
 .sra-q-says { margin-top: 10px; font-size: 13px; color: var(--alc-muted); }
 .sra-q-said { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--alc-border); border-radius: var(--alc-radius-sm); }
 .sra-q-tell { margin: 10px 0 6px; font-weight: 600; }
+.sra-q-cite { margin: 2px 0 4px; font-family: var(--alc-serif); font-size: 16px; line-height: 1.55; }
 .sra-q-everyday { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--alc-border); border-radius: var(--alc-radius-sm); }
 
 /* BETA-FEEDBACK (start): the beta question card. Remove this block when the beta ends. */

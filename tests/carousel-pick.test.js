@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { overlap, sameIdea, orderCandidates } from '../alcoia/src/content/carousel-pick.js';
+import { overlap, sameIdea, orderCandidates, compare } from '../alcoia/src/content/carousel-pick.js';
 
 const energy1 = 'Mitochondria convert nutrients into adenosine triphosphate through oxidative phosphorylation across the inner membrane.';
 const energy2 = 'Oxidative phosphorylation across the inner membrane produces most adenosine triphosphate in mitochondria.';
@@ -36,5 +36,13 @@ describe('carousel paragraph choice', () => {
     expect(orderCandidates(c, 2)).toHaveLength(4);
     expect(orderCandidates([], 3)).toEqual([]);
     expect(orderCandidates([para(0, press)], 3)).toHaveLength(1);
+  });
+
+  it('the ideas the server names beat shared words; without them the words decide', () => {
+    const item = (text, ideas) => ({ text, question: { ideas } });
+    expect(compare(item(energy1, ['n1']), item(energy2, ['n2']))).toBe('different'); // alike in words, not in idea
+    expect(compare(item(energy1, ['n1']), item(press, ['n1', 'n3']))).toBe('related');
+    expect(compare(item(energy1, ['n1']), item(energy2, ['n1']))).toBe('repeat');
+    expect(compare(item(energy1), item(energy2, ['n2']))).toBe('repeat');
   });
 });
