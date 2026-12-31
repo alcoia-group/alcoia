@@ -1284,11 +1284,15 @@ export async function createHost(deps) {
       <div class="sra-actions"><button class="sra-btn sra-btn-primary sra-back-ask">${esc(t('back.ready', lang))}</button></div>`;
     const close = () => closePopup(root, 'sra-way-back');
     root.querySelector('.sra-close-btn').onclick = close;
-    root.querySelector('.sra-back-ask').onclick = async (e) => {
-      e.target.disabled = true;
-      e.target.textContent = t('card.thinking', lang);
-      await askAbout(el, index, question ? [question] : null).catch(() => false);
-      close();
+    const ready = root.querySelector('.sra-back-ask');
+    ready.onclick = async () => {
+      ready.disabled = true;
+      ready.textContent = t('card.thinking', lang);
+      const asked = await askAbout(el, index, question ? [question] : (stored.length ? stored : null)).catch(() => false);
+      if (asked) { close(); return; }
+      ready.remove();
+      root.querySelector('.sra-q-tell').textContent = t('back.none', lang);
+      root.querySelector('.sra-q-text')?.remove();
     };
     showPopup(root);
     return true;

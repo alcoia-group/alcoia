@@ -3302,6 +3302,14 @@ describe('self-report (item 13a)', () => {
       expect(queryAlcoia('.sra-q-text')).toBeNull();
     });
 
+    it('says so when there is nothing to ask, instead of closing on them', async () => {
+      const { host, el } = await setup([]);
+      await host.onIntervention(NUDGE, { isSelfReported: true }, el, 3);
+      queryAlcoia('.sra-back-ask').click();
+      await vi.waitFor(() => expect(queryAlcoia('.sra-back-ask')).toBeNull());
+      expect(queryAlcoia('.sra-q-tell').textContent).toContain('No question here right now');
+    });
+
     it('never comes from something Alcoia guessed', async () => {
       const { host, el } = await setup([Q]);
       await host.onIntervention({ action: 'nudge', policyAction: 'attention' }, { isSelfReported: false }, el, 3);
