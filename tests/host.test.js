@@ -3255,6 +3255,60 @@ describe('self-report (item 13a)', () => {
     expect(interventionPolicy.record).not.toHaveBeenCalled();
   });
 
+  describe('"lost focus" gets a way back in', () => {
+    const PARA = 'When the price of a theatre ticket falls, more people buy one, and the extra tickets sold can bring in more than the discount cost. That only works when buyers react strongly to the price they see.';
+    const BEFORE = 'Every seller has to guess how buyers react. Buyers react to the price in different ways, and how strongly buyers react to the price is what decides whether a discount pays. Some never look.';
+    const NUDGE = { action: 'nudge', policyAction: 'nudge' };
+    const setup = async (questions, deps = {}) => {
+      const sent = [];
+      globalThis.__sendMessageImpl = (msg, cb) => { sent.push(msg); cb({ ok: true, data: { questions } }); };
+      chrome.runtime.sendMessage = vi.fn((msg, cb) => globalThis.__sendMessageImpl(msg, cb));
+      document.body.innerHTML = `<p id="t">${PARA}</p>`;
+      const made = await createHost(baseDeps({ assignmentId: 'a1', getSession: async () => 'tok', ...deps }));
+      return { ...made, sent, el: document.getElementById('t') };
+    };
+    const Q = { id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff', q: 'Why can a cheaper ticket earn a theatre more?', options: ['a', 'b', 'c', 'd'], answerIndex: 0, explanation: 'e', span: 'more people buy one', open: true };
+
+    it('recalls the part before and gives one thing to find, from the stored question only', async () => {
+      const { host, sent, el } = await setup([Q]);
+      host.setPrevParagraphText(BEFORE);
+      sent.length = 0;
+      expect(await host.onIntervention(NUDGE, { isSelfReported: true }, el, 3)).toBe(true);
+      expect(queryAlcoia('.sra-q-cite').textContent.length).toBeGreaterThan(20);
+      expect(BEFORE).toContain(queryAlcoia('.sra-q-cite').textContent);
+      expect(queryAlcoia('.sra-q-text').textContent).toBe(Q.q);
+      const asks = sent.filter((m) => /questions/.test(m.url || ''));
+      expect(asks).toHaveLength(1);
+      expect(asks[0].body.bank_only).toBe(true);
+    });
+
+    it('asks that same question when the reader says they have read it', async () => {
+      const { host, el, questionCard } = await setup([Q]);
+      const shown = [];
+      const show = questionCard.show;
+      questionCard.show = (q, c) => { shown.push(q); return show(q, c); };
+      await host.onIntervention(NUDGE, { isSelfReported: true }, el, 3);
+      queryAlcoia('.sra-back-ask').click();
+      await vi.waitFor(() => expect(shown).toHaveLength(1));
+      expect(shown[0].id).toBe(Q.id);
+      await vi.waitFor(() => expect(queryAlcoia('.sra-back-ask')).toBeNull());
+    });
+
+    it('a question that needs its choices is not shown as a riddle', async () => {
+      const { host, el } = await setup([{ ...Q, open: false }]);
+      await host.onIntervention(NUDGE, { isSelfReported: true }, el, 3);
+      expect(queryAlcoia('.sra-q-tell').textContent).toContain('one question');
+      expect(queryAlcoia('.sra-back-ask')).not.toBeNull();
+      expect(queryAlcoia('.sra-q-text')).toBeNull();
+    });
+
+    it('never comes from something Alcoia guessed', async () => {
+      const { host, el } = await setup([Q]);
+      await host.onIntervention({ action: 'nudge', policyAction: 'attention' }, { isSelfReported: false }, el, 3);
+      expect(queryAlcoia('.sra-back-ask')).toBeNull();
+    });
+  });
+
   it('affordance 3: handleAsk passes showSelfReport: true into questionCard.show() when state.substate is "unclear"', async () => {
     const sendMessage = vi.fn((msg, cb) => globalThis.__sendMessageImpl(msg, cb));
     chrome.runtime.sendMessage = sendMessage;

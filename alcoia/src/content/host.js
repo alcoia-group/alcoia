@@ -167,13 +167,13 @@ export async function createHost(deps) {
   const leftOpen = leftOpenModule.createLeftOpen({ readingId: assignmentId, storage: (() => { try { return chrome.storage.local; } catch (e) { return null; } })() });
   const askedAtEnd = new Set(); // questions the reader asked for from the list at the end of the reading
   /* One question about a part the reader left open, because they pressed "Ask me". A stored one when there is one left. */
-  async function askAbout(el, index = null) {
+  async function askAbout(el, index = null, ready = null) {
     const text = String(el?.innerText || el?.textContent || '').trim();
     const identity = computeIdentity(text);
     if (!text || !identity.knowledgeUnitId || !automaticInterventionGuard.tryAcquire()) return false;
     automaticInterventionGuard.release();
     lastNormalCardAt = Date.now(); // nothing else on top of the one they asked for
-    let questions = await fetchQuestions(text, { bankOnly: true });
+    let questions = ready || await fetchQuestions(text, { bankOnly: true });
     if (!questions.length) questions = await fetchQuestions(text, {});
     if (!questions.length) return false;
     const interventionId = interventionIdModule.generateInterventionId();
@@ -1251,6 +1251,47 @@ export async function createHost(deps) {
     try { found = orchestratorRef?.activateParagraphOf?.(node) === true; } catch (e) { found = false; }
     reportSelfState(subtype);
     return found;
+  }
+
+  // A way back in after "lost focus": the sentence that mattered in the part before, then one thing to look for in this
+  // paragraph. The question is the stored one for it (no model call); asking it is the reader's choice, and only then may a
+  // question be made. Nothing is said about their attention.
+  async function showWayBack(el, index = null) {
+    if (ui.hasVisibleQuestionCard()) return false;
+    const text = String(el?.innerText || el?.textContent || '').trim();
+    if (wordCount(text) < 20) return false;
+    const lang = uiLang();
+    const stored = assignmentId ? await fetchQuestions(text, { bankOnly: true }) : [];
+    const question = stored.find((q) => q.open === true) || null; // it makes sense without its choices
+    const root = !ui.hasVisibleQuestionCard() && reservePopup('sra-way-back', 'explain');
+    if (!root) return false;
+    const flat = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+    const before = flat(prevParagraphText);
+    let last = '';
+    if (wordCount(before) >= 12 && !flat(text).startsWith(before.slice(0, 80))) {
+      last = keyTermsModule.centralSentence(before) || keyTermsModule.splitSentences(before)[0] || '';
+      if (last.length > 240 || wordCount(last) < 5) last = '';
+    }
+    if (isRtl(lang)) root.setAttribute('dir', 'rtl');
+    root.innerHTML = `
+      <div class="sra-controls"><button class="sra-ctrl-btn sra-close-btn" title="${esc(t('card.dismiss', lang))}">✕</button></div>
+      <div class="sra-popup-body">
+        ${last ? `<div class="sra-q-about">${esc(t('back.before', lang))}</div><div class="sra-q-cite">${esc(last.trim())}</div>` : ''}
+        <div class="sra-q-tell">${esc(t(question ? 'back.find' : 'back.one', lang))}</div>
+        ${question ? `<div class="sra-q-text">${esc(question.q)}</div>` : ''}
+      </div>
+      <div class="sra-popup-divider"></div>
+      <div class="sra-actions"><button class="sra-btn sra-btn-primary sra-back-ask">${esc(t('back.ready', lang))}</button></div>`;
+    const close = () => closePopup(root, 'sra-way-back');
+    root.querySelector('.sra-close-btn').onclick = close;
+    root.querySelector('.sra-back-ask').onclick = async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = t('card.thinking', lang);
+      await askAbout(el, index, question ? [question] : null).catch(() => false);
+      close();
+    };
+    showPopup(root);
+    return true;
   }
 
   const SELF_REPORT_FINGERPRINT = 'sra-self-report';
@@ -2913,6 +2954,10 @@ export async function createHost(deps) {
       if (decision.action === 'nudge') {
         showNudge(target);
         if (target) highlightElement(target, 3000);
+        // "Lost focus" is the reader's own word (never something Alcoia guessed), so it gets a way back in, not only a mark.
+        if (decision.policyAction === 'nudge' && state?.isSelfReported === true && target) {
+          await showWayBack(target, paragraphIndex).catch(() => false);
+        }
         return true;
       }
       if (decision.action === 'ask') {
