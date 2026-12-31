@@ -146,3 +146,9 @@ Pressing "Not interested / lost focus" only outlined the paragraph. Now a card (
 
 ## 31 December 2026: quick checks use what the server knows about the text
 A stored question may carry `ideas` (which ideas its paragraph states) and `sam` (the wrong answer worth giving as Sam's). `runProbeCarousel` covers different ideas first and comes back to the same one only when the run would be short (`compare` in `carousel-pick.js`). Without them (older server, no claim map) shared words and a random wrong choice decide, as before. At most 8 paragraphs are looked up in a run.
+
+## 31 December 2026: what Alcoia draws on a page is sealed
+Shadow roots were open, and scripted key presses and clicks were accepted. Any site the reader had switched Alcoia on for could open the highlights panel by script and read text saved on every other site, or spend the reader's AI calls. Confirmed in Chromium with a hostile page; the same page now gets nothing.
+- `createShadowHost` makes closed roots. Our own code finds one with `shadowOf(host)`; never use `host.shadowRoot`. `__ALCOIA_OPEN_SHADOW__` opens them where the page is ours: the workspace, vitest (`tests/open-shadow.setup.js`) and the copy the browser checks build.
+- Page-level listeners that act (`content.js`: keys, selecting, a highlight's own keys) ignore events with `isTrusted` false. A new one must too.
+- After a run of quick checks the paragraph the reader was on is outlined: a check asks about the part just finished, so it often lands when the next one has been started. "N to look at again" is shown only after more than one question, without the AI label.

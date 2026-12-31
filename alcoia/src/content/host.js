@@ -2637,14 +2637,19 @@ export async function createHost(deps) {
     let index = 0;
     let missed = 0;
     let stopped = false;
+    // The check asks about the part just finished, so it often arrives when the next one has been started: show where they were.
+    const place = currentParagraph?.type === 'dom' ? currentParagraph.data : null;
     const finishRun = () => {
       probe.busy = false;
       carouselAnswered = null;
-      if (missed > 0 && !stopped) {
-        try { questionCard.showExplanation('explain', t(missed === 1 ? 'carousel.lookAgainOne' : 'carousel.lookAgainMany', uiLang(), { n: missed }), { paragraphKey: 'carousel-end' }); } catch (e) { /* never blocks */ }
+      try { ui.highlightElement(place, 4000); } catch (e) { /* only a pointer */ }
+      // After one question the reader has just seen what they missed; the note is for a longer run. It is ours, not the model's.
+      if (missed > 0 && index > 0 && !stopped) {
+        try { questionCard.showExplanation('explain', t(missed === 1 ? 'carousel.lookAgainOne' : 'carousel.lookAgainMany', uiLang(), { n: missed }), { paragraphKey: 'carousel-end', ownWords: true }); } catch (e) { /* never blocks */ }
       }
     };
     const showAt = async (i) => {
+      index = i;
       const item = queue[i];
       const identity = item.identity;
       const interventionId = i === 0 ? decision.interventionId : interventionIdModule.generateInterventionId();
