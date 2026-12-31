@@ -131,9 +131,10 @@ const MIN_SENTENCE_WORDS = 8;
 const MAX_SENTENCE_CHARS = 400;
 const LEAD = 1.3;
 
+// A decimal point (0.5) is not the end of a sentence.
 export function splitSentences(text) {
   const out = [];
-  const re = /[^.!?。！？]+(?:[.!?。！？]+["'”’)\]]*|$)/gu;
+  const re = /(?:[^.!?。！？]|(?<=\d)\.(?=\d))+(?:[.!?。！？]+["'”’)\]]*|$)/gu;
   let m;
   while ((m = re.exec(String(text || ''))) !== null) {
     const s = m[0].trim();

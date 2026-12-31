@@ -1269,7 +1269,7 @@ export async function createHost(deps) {
     const before = flat(prevParagraphText);
     let last = '';
     if (wordCount(before) >= 12 && !flat(text).startsWith(before.slice(0, 80))) {
-      last = keyTermsModule.centralSentence(before) || keyTermsModule.splitSentences(before)[0] || '';
+      last = keyTermsModule.centralSentence(before) || keyTermsModule.splitSentences(before).at(-1) || '';
       if (last.length > 240 || wordCount(last) < 5) last = '';
     }
     if (isRtl(lang)) root.setAttribute('dir', 'rtl');
