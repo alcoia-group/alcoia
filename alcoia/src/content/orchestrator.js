@@ -46,6 +46,7 @@ export async function createOrchestrator(deps) {
     // reading area is a fixed, scrolling box, so the window itself never scrolls and never fires 'scroll').
     // Returns null when the window is what scrolls. Omitted, only window scrolls are heard, exactly as before.
     scrollRoot,
+    scrolledToNextColumn = null, // true just after the reader went on to the next column of a page (a PDF in the workspace)
   } = deps;
 
   const s = () => settings() || {};
@@ -55,6 +56,8 @@ export async function createOrchestrator(deps) {
   const coverageModule = await loadModule('src/content/coverage-gate.js');
   const offerModule = await loadModule('src/content/quiz-offer.js');
   const pretestModule = await loadModule('src/content/pretest.js');
+  // What the reading signals showed in the last minute, for the moment a reader says they are stuck.
+  const recentSignals = (await loadModule('src/content/signals/signal-names.js')).createRecentSignals();
   const { SUBSTATES } = engineModule;
   const stateEngine  = engineModule.createReadingStateEngine();
   const interventionPolicy = policyModule.createInterventionPolicy();
@@ -245,6 +248,7 @@ export async function createOrchestrator(deps) {
     }
     if (extra) batch.push(extra);
     if (!batch.length) return;
+    recentSignals.note(batch); // before the evidence rule: a sign too weak to act on is exactly what is worth knowing
     const gated = struggleEvidence.filter(batch);
     if (!gated.length) return;
     stateEngine.update({ reading: gated });
@@ -344,8 +348,11 @@ export async function createOrchestrator(deps) {
   // return true when one was found. The selection can sit inside a span, so walk up to a tracked block.
   function activateParagraphOf(node) {
     let el = node && node.nodeType === 1 ? node : (node && (node.parentElement || node.parentNode)) || null;
+    const start = el;
     while (el && paragraphTracker.getIndex(el) == null) el = el.parentElement || null;
-    if (!el) return false;
+    // A PDF's paragraphs are not elements that hold the selected words: whoever supplies them says which one it is.
+    if (!el) { try { el = paragraphTrackerOpts?.ownerOf?.(start) || null; } catch (e) { el = null; } }
+    if (!el || paragraphTracker.getIndex(el) == null) return false;
     let y = null;
     try { const r = el.getBoundingClientRect(); y = r.top + Math.min(Math.max(r.height / 2, 1), 40); } catch (e) { return false; }
     if (!Number.isFinite(y)) return false;
@@ -428,7 +435,7 @@ export async function createOrchestrator(deps) {
 
     // Local, content-free record of why the tool did or did not interrupt (see shared/decision-log.js).
     try {
-      if (state.isSelfReported) host.logDecision?.({ kind: 'self_report', state: state.label, previousState: lastLoggedLabel });
+      if (state.isSelfReported) host.logDecision?.({ kind: 'self_report', state: state.label, previousState: lastLoggedLabel, before: recentSignals.names() });
       if (state.label !== 'unknown') {
         host.logDecision?.({
           kind: 'decision', state: state.label, confidence: state.confidence, basis: state.detectionBasis ?? null,
@@ -546,7 +553,7 @@ export async function createOrchestrator(deps) {
         // The position of whatever is scrolling (the box in full screen), and the paragraphs being tracked: a PDF has none
         // in the page itself.
         const signal = comprehensionMonitor.onScroll(y, () => paragraphTracker.list());
-        if (signal) pumpSignals(signal);
+        if (signal && !(signal.type === 'backtrack' && scrolledToNextColumn?.())) pumpSignals(signal);
       } catch (e) {}
     }, { passive: true, capture: true, signal });
 

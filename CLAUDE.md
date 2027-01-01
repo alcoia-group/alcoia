@@ -1,3 +1,8 @@
+# CLAUDE.md
+
+## First rule
+
+**Never let the AI do the thinking that the user should be doing.** Before building anything, ask what the person would have worked out on their own, and leave that part to them: their answer before ours, their example before ours, their link between two ideas before ours.
 
 ## 14 November 2026: "I know this", then-and-now line, detector counters
 - The question card has an "I know this" button (only when the host passes `onKnown`): it leaves without a dismissal and without credit, and logs `flag_known` locally. 3 or 4 options are accepted (the stored bank has three).
@@ -152,3 +157,11 @@ Shadow roots were open, and scripted key presses and clicks were accepted. Any s
 - `createShadowHost` makes closed roots. Our own code finds one with `shadowOf(host)`; never use `host.shadowRoot`. `__ALCOIA_OPEN_SHADOW__` opens them where the page is ours: the workspace, vitest (`tests/open-shadow.setup.js`) and the copy the browser checks build.
 - Page-level listeners that act (`content.js`: keys, selecting, a highlight's own keys) ignore events with `isTrusted` false. A new one must too.
 - After a run of quick checks the paragraph the reader was on is outlined: a check asks about the part just finished, so it often lands when the next one has been started. "N to look at again" is shown only after more than one question, without the AI label.
+
+## 1 January 2027: their thinking first, and two columns
+- **Confusion seen counts like confusion said.** A reader who keeps going back over one passage has already tried; they get an explanation. Trouble whose kind the signals cannot tell still gets a question first.
+- **What showed before "I'm stuck"** (`content/signals/signal-names.js`): the signs of the last minute go with every self-report as counts, to the reader's profile (`before:<sign>`) and the anonymous pool (`before_report`). A sign that keeps coming before this reader's own reports is trusted up to a fifth more, never less. This is data to correct the rules with; nothing is trained on it.
+- **Their example first** (`wireEveryday`): a card with an everyday example asks for the reader's own before showing ours. What they write stays on the card and is never sent.
+- A question that needs two parts of a reading shows both sentences (`spanBefore`, `spanMarkup`).
+- Two-column pages: moving to the top of the next column is not scrolling back (`scrolledToNextColumn`), and help on selected words finds its paragraph when the page groups lines itself (`ownerOf`). Only the workspace does that grouping; this extension's own PDF page still groups lines on its own, so its paragraphs can differ from the server's.
+- New strings in 12 languages, not reviewed by native speakers.

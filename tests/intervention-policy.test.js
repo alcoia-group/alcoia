@@ -394,12 +394,13 @@ describe('substate (item 13a) is inert here — this file never reads it', () =>
     expect(withSubstate).toEqual(without);
   });
 
-  it('confusion and an absent substate are evaluated the same way; overload turns a question into a plainer explanation', () => {
+  it('confusion is explained, an absent substate is not guessed at, overload gets a plainer explanation', () => {
     const base = createInterventionPolicy({ now: fixedClock().now, random: () => 0 }).evaluate(struggling());
-    for (const substate of ['confusion', null, undefined]) {
+    for (const substate of [null, undefined]) {
       const p = createInterventionPolicy({ now: fixedClock().now, random: () => 0 });
       expect(p.evaluate(struggling({ substate }))).toEqual(base);
     }
+    expect(createInterventionPolicy({ now: fixedClock().now, random: () => 0 }).evaluate(struggling({ substate: 'confusion' })).policyAction).toBe('explain');
     const over = createInterventionPolicy({ now: fixedClock().now, random: () => 0 }).evaluate(struggling({ substate: 'overload' }));
     if (base.policyAction === 'retrieve') {
       expect(over.policyAction).toBe('explain');
@@ -1378,7 +1379,8 @@ describe('a self-report overrides the limits on automatic cards', () => {
   it("\"I'm stuck\" gets an explanation; the same state found by alcoia still gets a question", () => {
     const p = () => createInterventionPolicy({ now: () => 1_000_000 });
     expect(p().evaluate(selfReport({ substate: 'confusion' })).policyAction).toBe('explain');
-    expect(p().evaluate({ ...selfReport({ substate: 'confusion' }), isSelfReported: false }).policyAction).toBe('retrieve');
+    expect(p().evaluate({ ...selfReport({ substate: 'confusion' }), isSelfReported: false }).policyAction).toBe('explain'); // seen, not said
+    expect(p().evaluate({ ...selfReport({ substate: 'unclear' }), isSelfReported: false }).policyAction).toBe('retrieve');
     expect(p().evaluate(selfReport({ substate: null })).policyAction).toBe('retrieve');
     const repair = { action: 'intervene', kind: 'repair' };
     expect(p().evaluate(selfReport({ substate: 'confusion' }), { learnerEstimate: repair }).policyAction).toBe('repair');

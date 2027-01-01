@@ -21,6 +21,12 @@ import { t } from '../shared/i18n.js';
 
 const escText = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/* The reading's own words behind a question. One that joins two parts of a reading shows both, the earlier one first. */
+export function spanMarkup(question, esc = escText) {
+  return [question?.spanBefore, question?.span].filter((x) => typeof x === 'string' && x.trim())
+    .map((x) => `<div class="sra-q-span">“${esc(x)}”</div>`).join('');
+}
+
 export function gradedResultMarkup({ verdict, level, question, esc, lang = 'en', reason = null }) {
   if (verdict === 'correct') {
     return {
@@ -32,7 +38,7 @@ export function gradedResultMarkup({ verdict, level, question, esc, lang = 'en',
     return {
       className: 'sra-q-result sra-q-result-wrong',
       innerHTML: `<strong>${esc(t('res.notQuite', lang))}</strong>${question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc, question.cues || [])}` : ''}
-         ${question.span ? `<div class="sra-q-span">“${esc(question.span)}”</div>` : ''}`,
+         ${spanMarkup(question, esc)}`,
     };
   }
   // The model ran and could not tell: ground the reader in the text itself instead of leaving them with nothing. No new
@@ -41,10 +47,10 @@ export function gradedResultMarkup({ verdict, level, question, esc, lang = 'en',
     const why = question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc, question.cues || [])}` : '';
     return {
       className: 'sra-q-result sra-q-result-unknown',
-      innerHTML: `<strong>${esc(level === 'scenario' ? t('res.cantConfirmEither', lang) : t('res.cantConfirm', lang))}</strong> ${esc(t('res.passageSays', lang))}<div class="sra-q-span">“${esc(question.span)}”</div>${why}`,
+      innerHTML: `<strong>${esc(level === 'scenario' ? t('res.cantConfirmEither', lang) : t('res.cantConfirm', lang))}</strong> ${esc(t('res.passageSays', lang))}${spanMarkup(question, esc)}${why}`,
     };
   }
-  const spanLine = question.span ? `<div class="sra-q-span">“${esc(question.span)}”</div>` : '';
+  const spanLine = spanMarkup(question, esc);
   return {
     className: 'sra-q-result sra-q-result-unknown',
     innerHTML: level === 'scenario'

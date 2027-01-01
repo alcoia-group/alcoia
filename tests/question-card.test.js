@@ -1233,6 +1233,11 @@ describe('showExplanation() everyday example', () => {
     card.showExplanation('explain', 'Water moves toward the saltier side.\n\nAn everyday example, not from your reading: Salted cucumber goes limp. <b>x</b>', {});
     const box = ui.root.querySelector('.sra-q-everyday');
     expect(box).not.toBeNull();
+    // Theirs first: ours is not on the card until they ask for it, and what they wrote stays beside it.
+    expect(box.textContent).not.toContain('cucumber');
+    box.querySelector('.sra-q-own-example').value = 'Drying ham';
+    box.querySelector('.sra-q-everyday-show').click();
+    expect(box.querySelector('.sra-q-own-example').value).toBe('Drying ham');
     expect(box.textContent).toContain('An everyday example, not from your reading');
     expect(box.textContent).toContain('Salted cucumber goes limp.');
     expect(box.querySelector('b')).toBeNull();
@@ -1435,5 +1440,16 @@ describe('look again: a second try before the answer', () => {
     expect(m.ui.root.querySelector('.sra-q-options')).toBeNull();
     m.card.show(QUESTION); pick(m.ui.root, 0); rateOnly(m.ui.root, null);
     expect(m.ui.root.querySelector('.sra-q-unclear')).toBeNull(); // answered: too late to say so
+  });
+});
+
+describe('a question that joins two parts of a reading', () => {
+  it('shows both sentences after a wrong answer, the earlier one first', () => {
+    const ui = fakeUI();
+    createQuestionCard({ ui, esc, responseSignals: createResponseSignals(), onAnswered: () => {}, onDismissed: () => {} })
+      .show({ ...QUESTION, span: 'The later sentence of the reading.', spanBefore: 'The <b>earlier</b> sentence of the reading.' });
+    ui.root.querySelector('.sra-q-dontknow').click();
+    const spans = [...ui.root.querySelectorAll('.sra-q-span')].map((x) => x.textContent);
+    expect(spans).toEqual(['“The <b>earlier</b> sentence of the reading.”', '“The later sentence of the reading.”']);
   });
 });

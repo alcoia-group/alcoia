@@ -47,7 +47,7 @@
 import { calibratedLine } from './calibration-copy.js';
 import { SNOOZE_OPTIONS } from './snooze.js';
 import { renderHighlightedExplanation, cuesOf } from './keyword-highlight.js';
-import { gradedResultMarkup, respondedResultMarkup } from './graded-result.js';
+import { gradedResultMarkup, spanMarkup, respondedResultMarkup } from './graded-result.js';
 import { t, uiLang, isRtl } from '../shared/i18n.js';
 
 const GRADED_LEVELS = ['free_recall', 'scenario'];
@@ -111,6 +111,20 @@ function wireHelped(root, context, L, dismiss, settled = () => {}) {
   };
   root.querySelector('.sra-q-helped-yes').onclick = () => answer(true);
   root.querySelector('.sra-q-helped-no').onclick = () => answer(false);
+}
+
+/* The reader's own example comes before ours. Writing it is optional, it is never sent or kept, and ours is one click away;
+ * both then stand together, so they can compare. */
+function wireEveryday(root, everyday, L, esc) {
+  const box = root.querySelector('.sra-q-everyday');
+  const show = box?.querySelector('.sra-q-everyday-show');
+  if (!show) return;
+  show.onclick = () => {
+    const own = box.querySelector('.sra-q-own-example');
+    if (String(own.value || '').trim()) own.disabled = true; else { own.remove(); box.querySelector('.sra-q-about').remove(); }
+    show.remove();
+    box.insertAdjacentHTML('beforeend', `<div class="sra-q-about">${esc(L('card.everyday'))}</div><div class="sra-q-explain" data-ai-generated="true">${esc(everyday)}</div>`);
+  };
 }
 
 /* "You expected: ... Do you still think so?" Either answer brings the reading's own sentence, for the reader to compare.
@@ -183,7 +197,7 @@ function offerSecondTry(root, question, chosen, confidence, esc, lang, onReveal,
   step.querySelector('.sra-q-say-show').onclick = () => { step.remove(); onReveal(chosen); };
   step.querySelector('.sra-q-again').onclick = () => {
     step.className = 'sra-q-says sra-q-retry';
-    step.innerHTML = `${esc(t('retry.sentence', lang))}<div class="sra-q-span">“${esc(question.span)}”</div>`;
+    step.innerHTML = `${esc(t('retry.sentence', lang))}${spanMarkup(question, esc)}`;
     const left = options.filter((b) => Number(b.dataset.index) !== chosen);
     for (const btn of left) {
       btn.disabled = false;
@@ -560,7 +574,7 @@ export function createQuestionCard(deps = {}) {
         if (ta) ta.disabled = true;
         const note = document.createElement('div');
         note.className = 'sra-q-result sra-q-result-dontknow';
-        note.innerHTML = `<strong>${esc(L('res.dontKnow'))}</strong>${question.span ? `<div class="sra-q-span">“${esc(question.span)}”</div>` : ''}`;
+        note.innerHTML = `<strong>${esc(L('res.dontKnow'))}</strong>${spanMarkup(question, esc)}`;
         body.appendChild(note);
         if (fetchExplanation) offerExplanation(root, requestExplanation(question, fetchExplanation), esc, lang);
         finish();
@@ -801,7 +815,7 @@ export function createQuestionCard(deps = {}) {
         ${context.startsFrom?.idea ? `<div class="sra-q-about">${esc(L(context.startsFrom.key, { idea: context.startsFrom.idea }))}</div>` : ''}
         ${context.focusSentence ? `<div class="sra-q-about">${esc(L('card.aboutSentence'))}</div>` : ''}
         <div class="sra-q-explain sra-explain-text"${context.ownWords ? '' : ' data-ai-generated="true"'}>${context.isPrompt ? esc(text) : renderHighlightedExplanation(text, esc, cues)}</div>
-        ${everyday ? `<div class="sra-q-everyday"><div class="sra-q-about">${esc(L('card.everyday'))}</div><div class="sra-q-explain">${esc(everyday)}</div></div>` : ''}
+        ${everyday ? `<div class="sra-q-everyday"><div class="sra-q-about">${esc(L('card.ownExample'))}</div><textarea class="sra-q-answer-input sra-q-own-example" rows="2" maxlength="${MAX_ANSWER_CHARS}" aria-label="${esc(L('card.ownExample'))}"></textarea><button type="button" class="sra-q-say-show sra-q-everyday-show">${esc(L('card.showExample'))}</button></div>` : ''}
         ${context.ownWords ? '' : `<div class="sra-q-about">${esc(L('card.byAi'))}</div>`}
         ${context.write ? `<div class="sra-q-freetext"><textarea class="sra-q-answer-input" maxlength="${MAX_ANSWER_CHARS}" rows="3" aria-label="${esc(L('card.typeAnswer'))}" placeholder="${esc(L('card.typeAnswer'))}"></textarea></div>` : ''}
         ${why.html}
@@ -822,6 +836,7 @@ export function createQuestionCard(deps = {}) {
     };
     root._onClosed = context.onClosed || null; // however it is closed: the button, the x or Escape (ui-controller closePopup)
     root.querySelector('.sra-close-btn').onclick = dismiss;
+    if (everyday) wireEveryday(root, everyday, L, esc);
     if (context.stillThink) wireStillThink(root, context.stillThink.says, L, esc, dismiss);
     else root.querySelector('.sra-q-skip').onclick = dismiss;
     wireHelped(root, context, L, dismiss, () => ui.markAnswered?.(root));
@@ -920,7 +935,7 @@ function revealAnswer(root, question, chosen, confidence, esc, lang = 'en') {
   note.innerHTML = correct
     ? `<span class="sra-q-check" aria-hidden="true">✓</span><strong>${esc(calibrated || t('res.thatsRight', lang))}</strong>${question.explanation && (confidence === 'low' || confidence === 'guess') ? ` ${renderHighlightedExplanation(question.explanation, esc, question.cues || [])}` : ''}`
     : `<strong>${esc(calibrated || t('res.notQuite', lang))}</strong><div class="sra-q-rightis"><span class="sra-q-check" aria-hidden="true">✓</span>${esc(question.options?.[question.answerIndex] ?? '')}</div>${question.explanation ? ` ${renderHighlightedExplanation(question.explanation, esc, question.cues || [])}` : ''}
-       ${question.span ? `<div class="sra-q-span">“${esc(question.span)}”</div>` : ''}`;
+       ${spanMarkup(question, esc)}`;
   body.appendChild(note);
 }
 
