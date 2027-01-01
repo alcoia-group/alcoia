@@ -20,7 +20,7 @@
  * controller, so every createShadowHost() call here stays synchronous.
  */
 
-import { createShadowHost, setDarkMode as setShadowDarkMode } from './shadow-host.js';
+import { createShadowHost, shadowOf, setDarkMode as setShadowDarkMode } from './shadow-host.js';
 import { t, uiLang, isRtl } from '../shared/i18n.js';
 import { createPinnedStore } from './pinned-cards.js';
 
@@ -61,7 +61,7 @@ export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
  * of how many controller instances exist. */
 function findAlcoiaHostContaining(id) {
   for (const host of document.querySelectorAll('[data-alcoia-host]')) {
-    if (host.shadowRoot?.getElementById(id)) return host;
+    if (shadowOf(host)?.getElementById(id)) return host;
   }
   return null;
 }

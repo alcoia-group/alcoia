@@ -418,6 +418,7 @@ async function boot() {
     window.__sra_esc_installed = true;
 
     document.addEventListener('keydown', async (e) => {
+      if (!e.isTrusted) return; // a page can invent key presses; only the reader's own count
       if (e.key === 'Escape') { hidePopup(); return; }
       if (!e.altKey) return;
       // Escape still closes whatever is open; every other shortcut is inert
@@ -813,6 +814,7 @@ async function boot() {
     mark.addEventListener('blur', scheduleHideHighlightChip, { signal });
 
     mark.addEventListener('keydown', (e) => {
+      if (!e.isTrusted) return;
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         deleteTextHighlight(hlId, mark);
@@ -969,7 +971,7 @@ async function boot() {
   let _wordTimer      = null;
   let _lastHoveredWord = null;
 
-  document.addEventListener('keydown', e => { if (e.key === 'Control' || e.key === 'Meta') _ctrlHeld = true; }, { signal });
+  document.addEventListener('keydown', e => { if (e.isTrusted && (e.key === 'Control' || e.key === 'Meta')) _ctrlHeld = true; }, { signal });
   document.addEventListener('keyup',   e => {
     if (e.key === 'Control' || e.key === 'Meta') {
       _ctrlHeld = false;
@@ -1117,7 +1119,7 @@ async function boot() {
 
   // ── Selection alcoia (or Ctrl+drag → colour highlight) ──────────────────
   document.addEventListener('mouseup', async (ev) => {
-    if (!assistantEnabled) return;
+    if (!ev.isTrusted || !assistantEnabled) return;
 
     // Ctrl/Cmd + drag → colour highlight and/or an AI summary, per the two
     // independent item-26 toggles (never the plain-selection summary toggle

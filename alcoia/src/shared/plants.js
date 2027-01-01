@@ -14,7 +14,8 @@ export const plantOf = (stage) => PLANTS[stage - 1] || null;
 export function growthLine(growth, t, lang) {
   const now = plantOf(growth?.stage);
   if (!now) return null;
-  const idea = growth.idea || t('grow.thisIdea', lang);
+  // The name starts the line, so it gets a capital, except a name like mRNA.
+  const idea = growth.idea?.replace(/^\p{Ll}(?=\p{Ll}*(?:\P{L}|$))/u, (c) => c.toUpperCase()) || t('grow.thisIdea', lang);
   const name = (p) => t(`grow.${p.key}`, lang);
   const before = plantOf(growth.from);
   if (!before && growth.stage === 1) return t('grow.new', lang, { idea });

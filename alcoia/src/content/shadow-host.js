@@ -11,13 +11,13 @@
  * root so nothing rendered inside depends on light-DOM stylesheets a page
  * could still interfere with.
  *
- * mode: 'open', not 'closed' — CSS isolation from the host page is
- * identical either way; only JS's ability to reach shadowRoot from outside
- * differs. This repo's own verification practice (the project notes: "a green run
- * is not evidence a feature works — verify in a browser") depends on
- * tests/browser/smoke.mjs being able to inspect rendered UI via
- * element.shadowRoot from Playwright's page.evaluate(); 'closed' would make
- * that return null everywhere and silently break that entire suite.
+ * mode: 'closed' on other people's pages. An open root lets the page's own
+ * scripts read what is inside it, and the highlights panel holds text saved
+ * on every other site. Open only where the page is ours or a test's
+ * (__ALCOIA_OPEN_SHADOW__, which a page cannot set for a content script):
+ * the workspace sets it, and so does
+ * tests/browser/test-extension.mjs in the copy it builds, because Playwright
+ * looks inside through element.shadowRoot. Our own code uses shadowOf().
  *
  * The light-DOM <link data-sra-font>/<link data-sra-css> tags content.js
  * still injects into document.head are NOT redundant with this module: they
@@ -31,6 +31,9 @@
  */
 
 let cachedStylesPromise = null;
+
+const roots = new WeakMap();
+const shadowOf = (host) => roots.get(host) ?? host?.shadowRoot ?? null;
 
 /* fonts.css's @font-face src: url(...) values are relative to that file's
  * own location — fine when the browser loads it via a <link href="...">,
@@ -87,7 +90,8 @@ function createShadowHost(sharedStyles, zIndex) {
   host.style.cssText = `all: initial; position: fixed; z-index: ${zIndex};`;
   if (darkModeOn) host.setAttribute('data-sra-dark', 'true');
 
-  const shadow = host.attachShadow({ mode: 'open' });
+  const shadow = host.attachShadow({ mode: globalThis.__ALCOIA_OPEN_SHADOW__ ? 'open' : 'closed' });
+  roots.set(host, shadow);
   const style = document.createElement('style');
   style.textContent = sharedStyles;
   shadow.appendChild(style);
@@ -110,4 +114,4 @@ function removeAllShadowHosts() {
   document.querySelectorAll('[data-alcoia-host]').forEach((host) => host.remove());
 }
 
-export { loadSharedStyles, createShadowHost, setDarkMode, removeAllShadowHosts };
+export { loadSharedStyles, createShadowHost, shadowOf, setDarkMode, removeAllShadowHosts };
