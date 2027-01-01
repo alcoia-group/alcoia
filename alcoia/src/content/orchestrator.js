@@ -46,7 +46,6 @@ export async function createOrchestrator(deps) {
     // reading area is a fixed, scrolling box, so the window itself never scrolls and never fires 'scroll').
     // Returns null when the window is what scrolls. Omitted, only window scrolls are heard, exactly as before.
     scrollRoot,
-    scrolledToNextColumn = null, // true just after the reader went on to the next column of a page (a PDF in the workspace)
   } = deps;
 
   const s = () => settings() || {};
@@ -270,7 +269,7 @@ export async function createOrchestrator(deps) {
 
   // overrideY: a measured vertical position to treat as the reading position instead of the pointer or the reading line
   // (the reader selected text there and asked for help on it).
-  function syncParagraph(overrideY) {
+  function syncParagraph(overrideY, overrideX) {
     if (!s().comprehensionCheckEnabled) return;
     // Dwell is not measured while the reader is away.
     if (awayActive) return;
@@ -281,7 +280,7 @@ export async function createOrchestrator(deps) {
     try {
       // A reader tracking text with the mouse gives a measured reading
       // position; fall back to the viewport heuristic when they aren't.
-      transition = paragraphTracker.update(Number.isFinite(overrideY) ? overrideY : cursorTracker.getPointerY());
+      transition = Number.isFinite(overrideY) ? paragraphTracker.update(overrideY, overrideX) : paragraphTracker.update(cursorTracker.getPointerY(), cursorTracker.getPointerX());
     } catch (e) { return; }
     if (!transition) return;
 
@@ -294,7 +293,7 @@ export async function createOrchestrator(deps) {
           words: transition.left.words, dwellMs: transition.left.dwellMs, media: transition.left.media,
         });
       } catch (e) {}
-      try { speedSignal = comprehensionMonitor.leaveParagraph(); } catch (e) {}
+      try { if (transition.left.untimed) comprehensionMonitor.dropParagraph(); else speedSignal = comprehensionMonitor.leaveParagraph(); } catch (e) {}
       // Before the paragraph is handed over as read, so this one already counts as read without trouble.
       try { settleAfter(transition.left, speedSignal); } catch (e) {}
       const leftText = transition.left.el
@@ -354,11 +353,12 @@ export async function createOrchestrator(deps) {
     if (!el) { try { el = paragraphTrackerOpts?.ownerOf?.(start) || null; } catch (e) { el = null; } }
     if (!el || paragraphTracker.getIndex(el) == null) return false;
     let y = null;
-    try { const r = el.getBoundingClientRect(); y = r.top + Math.min(Math.max(r.height / 2, 1), 40); } catch (e) { return false; }
+    let x = null;
+    try { const r = el.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + Math.min(Math.max(r.height / 2, 1), 40); } catch (e) { return false; }
     if (!Number.isFinite(y)) return false;
     // A tracked paragraph that is already the active one needs no move.
     if (paragraphTracker.getActive()?.el === el) return true;
-    syncParagraph(y);
+    syncParagraph(y, x);
     return paragraphTracker.getActive()?.el === el;
   }
 
@@ -553,7 +553,7 @@ export async function createOrchestrator(deps) {
         // The position of whatever is scrolling (the box in full screen), and the paragraphs being tracked: a PDF has none
         // in the page itself.
         const signal = comprehensionMonitor.onScroll(y, () => paragraphTracker.list());
-        if (signal && !(signal.type === 'backtrack' && scrolledToNextColumn?.())) pumpSignals(signal);
+        if (signal && !(signal.type === 'backtrack' && paragraphTracker.movedToNextColumn())) pumpSignals(signal);
       } catch (e) {}
     }, { passive: true, capture: true, signal });
 
@@ -573,7 +573,7 @@ export async function createOrchestrator(deps) {
             // where the reader selects is where they are reading
             const sel = window.getSelection();
             const box = sel && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
-            if (box && box.height > 0 && box.bottom > 0 && box.top < window.innerHeight) noteReadingPosition((box.top + box.bottom) / 2, 2);
+            if (box && box.height > 0 && box.bottom > 0 && box.top < window.innerHeight) { noteReadingPosition((box.top + box.bottom) / 2, 2); paragraphTracker.noteSeenAt((box.top + box.bottom) / 2, box.left + Math.min(box.width / 2, 20)); }
           }
         } catch (e) {}
       }, 400);

@@ -108,6 +108,7 @@ export function createCursorTracker(opts = {}) {
     state = {
       tracking: isReading,
       y: samples[samples.length - 1].y,
+      x: samples[samples.length - 1].x,
       correlation: r,
       descent,
     };
@@ -122,6 +123,9 @@ export function createCursorTracker(opts = {}) {
     return state.y;
   }
 
+  // Where across the page it is, under the same condition. Settles which column of a two-column page is being read.
+  const getPointerX = () => (getPointerY() === null ? null : state.x);
+
   /* Corroboration-only mind-wandering kinematics, drained once and cleared —
    * same "pending, cleared on read" shape as interaction-signals.js and
    * progression-entropy.js. Null whenever no qualifying pattern has been
@@ -134,7 +138,7 @@ export function createCursorTracker(opts = {}) {
 
   return {
     update,
-    getPointerY,
+    getPointerY, getPointerX,
     signal,
     isTracking: () => !!(state && state.tracking) && now() - lastMoveAt <= idleMs,
     reset() { samples = []; state = null; lastMoveAt = 0; pendingKinematics = null; },

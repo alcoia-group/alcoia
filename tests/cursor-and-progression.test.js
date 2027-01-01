@@ -73,7 +73,7 @@ describe('cursor-tracking', () => {
   it('has a signal() surface again, deliberately, with the new shape', () => {
     const c = createCursorTracker();
     expect(typeof c.signal).toBe('function');
-    expect(Object.keys(c).sort()).toEqual(['getPointerY', 'isTracking', 'reset', 'signal', 'update']);
+    expect(Object.keys(c).sort()).toEqual(['getPointerX', 'getPointerY', 'isTracking', 'reset', 'signal', 'update']);
   });
 
   it('a reader who never moves the mouse gets no signal at all — never zero events read as evidence of anything', () => {

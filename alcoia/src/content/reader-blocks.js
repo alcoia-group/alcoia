@@ -35,7 +35,7 @@ export function createReaderBlockSource(doc = document) {
         elCache.set(g.id, el);
       }
       el.getBoundingClientRect = () => unionRect(g.spans);
-      return { el, words: countWords(g.text, lang), media: false };
+      return { el, words: countWords(g.text, lang), media: false, sheet: g.page };
     });
     for (const id of [...elCache.keys()]) { if (!seen.has(id)) elCache.delete(id); }
     return blocks;
