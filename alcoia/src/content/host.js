@@ -732,10 +732,12 @@ export async function createHost(deps) {
   function noteSelfReport(previousState) {
     if (!previousState || ['on_pace', 'skimming', 'unknown'].includes(previousState)) profileRecord({ scope: 'detector', key: 'quiet', selfReports: 1 });
   }
-  // What the signals had shown in the minute before the reader said it themselves (signals/signal-names.js). Counts only.
+  // What the signals had shown in the minute before the reader said it themselves (signals/signal-names.js). Counts only, and only once
+  // the server says it may be counted (`beforeReport` in the profile): until then nothing is kept or sent.
   function noteBeforeReport(before) {
     const said = askedAbout?.doubted && Date.now() - askedAbout.at < 2000 ? 'doubt' : lastReported;
     if (!said) return;
+    if (!policyProfileManager?.getProfile?.().beforeReport) return;
     const names = Array.isArray(before) && before.length ? before : ['nothing'];
     profileRecord({ scope: 'detector', key: 'before:report', selfReports: 1 });
     for (const n of names) { profileRecord({ scope: 'detector', key: `before:${n}`, selfReports: 1 }); poolAdd('before_report', `${said}:${n}`); }

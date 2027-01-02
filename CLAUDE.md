@@ -175,3 +175,6 @@ Shadow roots were open, and scripted key presses and clicks were accepted. Any s
 - Columns that fit on the screen whole are followed but not timed: nothing says which one is being read.
 - A block takes part only when it names its page (`sheet`, and `boxes()` for a paragraph in two places). Text beside an article on a web page is not a second column.
 - This extension's PDF page used to join both columns line by line, so its questions were about half-sentences (`blocksInReadingOrder`). Within columns it also finds paragraphs by their indent.
+
+## 2 January 2027: the signs before "I'm stuck" wait for the server
+`noteBeforeReport` counts nothing until the reader's profile says `beforeReport: true` (server switch `FEATURE_BEFORE_REPORT`, off until account holders have had their notice). Signed out, or with learning memory off, there is no profile, so nothing is counted for them, the anonymous totals included.

@@ -3217,20 +3217,6 @@ describe('self-report (item 13a)', () => {
     expect(pumpSignals).toHaveBeenCalledWith({ type: 'self_report', subtype: 'overload' });
   });
 
-  it('counts what the signals had shown before the reader said it, and \'nothing\' when they had shown nothing', async () => {
-    const host = await createHost(baseDeps());
-    host.setOrchestrator({ pumpSignals: vi.fn(), activateParagraphOf: () => true });
-    const say = (before) => host.host.logDecision({ kind: 'self_report', state: 'struggling', previousState: 'on_pace', before });
-    host.reportSelfState('confusion'); say(['too_slow', 'reread']);
-    host.reportSelfState('overload'); say([]);
-    host.reportSelfStateAt({ nodeType: 1 }, 'unconvinced', 'some words'); say(['selected']);
-    await new Promise((r) => setTimeout(r, 20));
-    const pool = Object.fromEntries((globalThis.chrome._store.sra_pool_pending || []).map((r) => [`${r.metric}|${r.dimension}`, r.value]));
-    expect(pool).toMatchObject({ 'before_report|confusion:too_slow': 1, 'before_report|confusion:reread': 1, 'before_report|overload:nothing': 1, 'before_report|doubt:selected': 1 });
-    const mine = Object.fromEntries((globalThis.chrome._store.sra_policy_pending || []).filter((r) => r.key.startsWith('before:')).map((r) => [r.key, r.selfReports]));
-    expect(mine).toEqual({ 'before:report': 3, 'before:too_slow': 1, 'before:reread': 1, 'before:nothing': 1, 'before:selected': 1 });
-  });
-
   it('reportSelfStateAt() moves the active paragraph to the selection first, then reports the same signal', async () => {
     const { reportSelfStateAt, setOrchestrator } = await createHost(baseDeps());
     const order = [];
@@ -4527,6 +4513,33 @@ describe('ways of explaining adapt to this learner', () => {
     flush();
     await vi.waitFor(() => expect(events(calls).some((e) => e.scope === 'style' && e.key === 'explain_more:scenario' && e.shown === 1)).toBe(true));
     stopAdaptationSync();
+  });
+
+  it('counts what the signals had shown before the reader said it, once the server allows it, and nothing before that', async () => {
+    const run = async (profile) => {
+      chrome._store.sra_pool_pending = null; chrome._store.sra_policy_pending = null;
+      const { calls } = setup(profile);
+      const h = await createHost(deps());
+      await vi.waitFor(() => expect(calls.some((c) => c.url === PROFILE_URL)).toBe(true));
+      await new Promise((r) => setTimeout(r, 20));
+      h.setOrchestrator({ pumpSignals: vi.fn(), activateParagraphOf: () => true });
+      const say = (before) => h.host.logDecision({ kind: 'self_report', state: 'struggling', previousState: 'on_pace', before });
+      h.reportSelfState('confusion'); say(['too_slow', 'reread']);
+      h.reportSelfState('overload'); say([]);
+      h.reportSelfStateAt({ nodeType: 1 }, 'unconvinced', 'some words'); say(['selected']);
+      await new Promise((r) => setTimeout(r, 20));
+      h.stopAdaptationSync();
+      return {
+        pool: Object.fromEntries((chrome._store.sra_pool_pending || []).filter((r) => r.metric === 'before_report').map((r) => [r.dimension, r.value])),
+        mine: Object.fromEntries((chrome._store.sra_policy_pending || []).filter((r) => r.key.startsWith('before:')).map((r) => [r.key, r.selfReports])),
+      };
+    };
+    const base = { cards: {}, detectors: {}, sensitivity: 1, styles: {} };
+    expect(await run(base)).toEqual({ pool: {}, mine: {} });
+    expect(await run({ ...base, beforeReport: false })).toEqual({ pool: {}, mine: {} });
+    const on = await run({ ...base, beforeReport: true });
+    expect(on.pool).toEqual({ 'confusion:too_slow': 1, 'confusion:reread': 1, 'overload:nothing': 1, 'doubt:selected': 1 });
+    expect(on.mine).toEqual({ 'before:report': 3, 'before:too_slow': 1, 'before:reread': 1, 'before:nothing': 1, 'before:selected': 1 });
   });
 
   it('starts from an idea the reader showed in another reading, and the card says so', async () => {
