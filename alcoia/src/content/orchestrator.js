@@ -55,6 +55,8 @@ export async function createOrchestrator(deps) {
   const coverageModule = await loadModule('src/content/coverage-gate.js');
   const offerModule = await loadModule('src/content/quiz-offer.js');
   const pretestModule = await loadModule('src/content/pretest.js');
+  // What the reading signals showed in the last minute, for the moment a reader says they are stuck.
+  const recentSignals = (await loadModule('src/content/signals/signal-names.js')).createRecentSignals();
   const { SUBSTATES } = engineModule;
   const stateEngine  = engineModule.createReadingStateEngine();
   const interventionPolicy = policyModule.createInterventionPolicy();
@@ -245,6 +247,7 @@ export async function createOrchestrator(deps) {
     }
     if (extra) batch.push(extra);
     if (!batch.length) return;
+    recentSignals.note(batch); // before the evidence rule: a sign too weak to act on is exactly what is worth knowing
     const gated = struggleEvidence.filter(batch);
     if (!gated.length) return;
     stateEngine.update({ reading: gated });
@@ -266,7 +269,7 @@ export async function createOrchestrator(deps) {
 
   // overrideY: a measured vertical position to treat as the reading position instead of the pointer or the reading line
   // (the reader selected text there and asked for help on it).
-  function syncParagraph(overrideY) {
+  function syncParagraph(overrideY, overrideX) {
     if (!s().comprehensionCheckEnabled) return;
     // Dwell is not measured while the reader is away.
     if (awayActive) return;
@@ -277,7 +280,7 @@ export async function createOrchestrator(deps) {
     try {
       // A reader tracking text with the mouse gives a measured reading
       // position; fall back to the viewport heuristic when they aren't.
-      transition = paragraphTracker.update(Number.isFinite(overrideY) ? overrideY : cursorTracker.getPointerY());
+      transition = Number.isFinite(overrideY) ? paragraphTracker.update(overrideY, overrideX) : paragraphTracker.update(cursorTracker.getPointerY(), cursorTracker.getPointerX());
     } catch (e) { return; }
     if (!transition) return;
 
@@ -290,7 +293,7 @@ export async function createOrchestrator(deps) {
           words: transition.left.words, dwellMs: transition.left.dwellMs, media: transition.left.media,
         });
       } catch (e) {}
-      try { speedSignal = comprehensionMonitor.leaveParagraph(); } catch (e) {}
+      try { if (transition.left.untimed) comprehensionMonitor.dropParagraph(); else speedSignal = comprehensionMonitor.leaveParagraph(); } catch (e) {}
       // Before the paragraph is handed over as read, so this one already counts as read without trouble.
       try { settleAfter(transition.left, speedSignal); } catch (e) {}
       const leftText = transition.left.el
@@ -344,14 +347,18 @@ export async function createOrchestrator(deps) {
   // return true when one was found. The selection can sit inside a span, so walk up to a tracked block.
   function activateParagraphOf(node) {
     let el = node && node.nodeType === 1 ? node : (node && (node.parentElement || node.parentNode)) || null;
+    const start = el;
     while (el && paragraphTracker.getIndex(el) == null) el = el.parentElement || null;
-    if (!el) return false;
+    // A PDF's paragraphs are not elements that hold the selected words: whoever supplies them says which one it is.
+    if (!el) { try { el = paragraphTrackerOpts?.ownerOf?.(start) || null; } catch (e) { el = null; } }
+    if (!el || paragraphTracker.getIndex(el) == null) return false;
     let y = null;
-    try { const r = el.getBoundingClientRect(); y = r.top + Math.min(Math.max(r.height / 2, 1), 40); } catch (e) { return false; }
+    let x = null;
+    try { const r = el.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + Math.min(Math.max(r.height / 2, 1), 40); } catch (e) { return false; }
     if (!Number.isFinite(y)) return false;
     // A tracked paragraph that is already the active one needs no move.
     if (paragraphTracker.getActive()?.el === el) return true;
-    syncParagraph(y);
+    syncParagraph(y, x);
     return paragraphTracker.getActive()?.el === el;
   }
 
@@ -428,7 +435,7 @@ export async function createOrchestrator(deps) {
 
     // Local, content-free record of why the tool did or did not interrupt (see shared/decision-log.js).
     try {
-      if (state.isSelfReported) host.logDecision?.({ kind: 'self_report', state: state.label, previousState: lastLoggedLabel });
+      if (state.isSelfReported) host.logDecision?.({ kind: 'self_report', state: state.label, previousState: lastLoggedLabel, before: recentSignals.names() });
       if (state.label !== 'unknown') {
         host.logDecision?.({
           kind: 'decision', state: state.label, confidence: state.confidence, basis: state.detectionBasis ?? null,
@@ -546,7 +553,7 @@ export async function createOrchestrator(deps) {
         // The position of whatever is scrolling (the box in full screen), and the paragraphs being tracked: a PDF has none
         // in the page itself.
         const signal = comprehensionMonitor.onScroll(y, () => paragraphTracker.list());
-        if (signal) pumpSignals(signal);
+        if (signal && !(signal.type === 'backtrack' && paragraphTracker.movedToNextColumn())) pumpSignals(signal);
       } catch (e) {}
     }, { passive: true, capture: true, signal });
 
@@ -566,7 +573,7 @@ export async function createOrchestrator(deps) {
             // where the reader selects is where they are reading
             const sel = window.getSelection();
             const box = sel && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
-            if (box && box.height > 0 && box.bottom > 0 && box.top < window.innerHeight) noteReadingPosition((box.top + box.bottom) / 2, 2);
+            if (box && box.height > 0 && box.bottom > 0 && box.top < window.innerHeight) { noteReadingPosition((box.top + box.bottom) / 2, 2); paragraphTracker.noteSeenAt((box.top + box.bottom) / 2, box.left + Math.min(box.width / 2, 20)); }
           }
         } catch (e) {}
       }, 400);

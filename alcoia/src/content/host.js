@@ -732,6 +732,14 @@ export async function createHost(deps) {
   function noteSelfReport(previousState) {
     if (!previousState || ['on_pace', 'skimming', 'unknown'].includes(previousState)) profileRecord({ scope: 'detector', key: 'quiet', selfReports: 1 });
   }
+  // What the signals had shown in the minute before the reader said it themselves (signals/signal-names.js). Counts only.
+  function noteBeforeReport(before) {
+    const said = askedAbout?.doubted && Date.now() - askedAbout.at < 2000 ? 'doubt' : lastReported;
+    if (!said) return;
+    const names = Array.isArray(before) && before.length ? before : ['nothing'];
+    profileRecord({ scope: 'detector', key: 'before:report', selfReports: 1 });
+    for (const n of names) { profileRecord({ scope: 'detector', key: `before:${n}`, selfReports: 1 }); poolAdd('before_report', `${said}:${n}`); }
+  }
   // WAYS OF EXPLAINING. Which style worked for this learner is learned from their own results: what they say ("Did this
   // help?") and what happens next (a later question on the same passage, answered correctly or not). Counts go to their
   // account profile and, anonymously, to the pool. Nothing is stored about the passage.
@@ -1213,7 +1221,10 @@ export async function createHost(deps) {
   const stateEngineModule = await loadModule('src/content/state-engine.js');
   const { SELF_REPORT } = stateEngineModule;
 
+  const REPORT_KIND = { [SELF_REPORT.CONFUSION]: 'confusion', [SELF_REPORT.OVERLOAD]: 'overload', [SELF_REPORT.DISENGAGED]: 'attention' };
+  let lastReported = null; // what the reader said last, in the pool's words
   function reportSelfState(subtype) {
+    lastReported = REPORT_KIND[subtype] ?? null;
     // Fed through the SAME pumpSignals() chokepoint every other reading
     // signal already uses (host.js's own onAnswered callback above does
     // the same for response-signals.js's records) — not a second pathway
@@ -2884,7 +2895,7 @@ export async function createHost(deps) {
         const c = cardsShown.get(lastCardId);
         if (c && !c.logged) { c.logged = true; entry = { ...entry, cardType: c.type }; }
       }
-      if (entry?.kind === 'self_report') { try { noteSelfReport(entry.previousState); } catch (e) {} }
+      if (entry?.kind === 'self_report') { try { noteSelfReport(entry.previousState); noteBeforeReport(entry.before); } catch (e) {} }
       // A card that was held back, counted anonymously by a closed class of reason, at most once a minute per class so a
       // reader who stays in one state is not counted on every evaluation.
       if (entry?.kind === 'decision' && entry.action === 'hold') {

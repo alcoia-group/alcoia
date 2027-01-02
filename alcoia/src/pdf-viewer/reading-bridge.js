@@ -144,7 +144,7 @@ export async function attachReadingBridge({ sourceUrl, assignmentId, debug } = {
       // span references — cheap, and keeps the rect live even though the
       // element itself is reused across scans for identity stability.
       el.getBoundingClientRect = () => unionRect(g.spans);
-      return { el, words: countWords(g.text, lang), media: false };
+      return { el, words: countWords(g.text, lang), media: false, sheet: g.page };
     });
     // Paragraphs that no longer exist (a genuine document swap — see
     // handleRebuild() below) should not keep stale cached elements alive

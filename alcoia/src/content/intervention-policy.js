@@ -27,6 +27,7 @@
  */
 
 import { STATES } from './state-engine.js';
+import { signalName } from './signals/signal-names.js';
 import { generateInterventionId } from './signals/intervention-id.js';
 
 /* What each state earns, when it earns anything at all.
@@ -458,18 +459,21 @@ export function createInterventionPolicy(config = {}) {
   // another card of a kind, whether that kind is shown at all, how readily a reading state is trusted, and how soon the
   // dismissal back-off sets in all move with what the learner has actually done. Without one (signed out, memory off,
   // new account) every factor is 1 and nothing changes.
-  let adaptation = { cards: {}, detectors: {}, sensitivity: 1 };
+  let adaptation = { cards: {}, detectors: {}, signals: {}, sensitivity: 1 };
   function setAdaptation(a) {
     const num = (v, lo, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
     const cards = {};
     for (const [k, v] of Object.entries((a && a.cards) || {})) cards[k] = { cooldownFactor: num(v?.cooldownFactor, 0.5, 4, 1), withhold: v?.withhold === true };
     const detectors = {};
     for (const [k, v] of Object.entries((a && a.detectors) || {})) detectors[k] = { confidenceFactor: num(v?.confidenceFactor, 0.5, 1.5, 1) };
-    adaptation = { cards, detectors, sensitivity: num(a?.sensitivity, 0.8, 1.3, 1) };
+    const signals = {}; // signs that showed before this learner said they were stuck, trusted a little more
+    for (const [k, v] of Object.entries((a && a.signals) || {})) signals[k] = num(v, 1, 1.2, 1);
+    adaptation = { cards, detectors, signals, sensitivity: num(a?.sensitivity, 0.8, 1.3, 1) };
   }
   const cardFactor = (type) => adaptation.cards[type]?.cooldownFactor ?? 1;
   const cardWithheld = (type) => adaptation.cards[type]?.withhold === true;
   const detectorFactor = (state) => adaptation.detectors[`${state.label}:${state.detectionBasis ?? 'unknown'}`]?.confidenceFactor ?? 1;
+  const signalFactor = (state) => adaptation.signals[signalName(state.signal)] ?? 1;
   // How soon a run of dismissals changes behaviour: a learner who turns questions away more than most is listened to
   // sooner, one who engages is given more room. The starting values are DEFAULT_BUDGET's.
   function effectiveBackoff() {
@@ -534,7 +538,7 @@ export function createInterventionPolicy(config = {}) {
 
     // What the reading signals are worth for THIS learner here: the reading state's own track record with them, the
     // reading states they have reported missing, and what they have shown on this concept (all 1 when nothing is known).
-    const conf = Math.min(1, state.confidence * detectorFactor(state) * adaptation.sensitivity * (ctx.learnerEstimate?.concept?.confidenceFactor ?? 1));
+    const conf = Math.min(1, state.confidence * detectorFactor(state) * signalFactor(state) * adaptation.sensitivity * (ctx.learnerEstimate?.concept?.confidenceFactor ?? 1));
 
     if (conf < budget.minConfidence) {
       return deny(`confidence ${conf.toFixed(2)} below ${budget.minConfidence}`);
@@ -641,9 +645,10 @@ export function createInterventionPolicy(config = {}) {
         }
       }
 
-      // "I'm stuck": a question to someone who just said they do not get it is one more thing they cannot do. They get an
-      // explanation. Only for that self-report; cards alcoia shows on its own, reviews and checks still ask first.
-      if (selfReported && state.substate === 'confusion' && policyAction === POLICY_ACTIONS.RETRIEVE) {
+      // Confusion, said ("I'm stuck") or seen (they have gone back over the same passage again and again): they have already
+      // tried more than once on their own, and a question is one more thing they cannot do. They get an explanation. When
+      // the signals cannot tell what kind of trouble it is ('unclear'), a question still comes first.
+      if (state.substate === 'confusion' && policyAction === POLICY_ACTIONS.RETRIEVE) {
         policyAction = POLICY_ACTIONS.EXPLAIN;
       }
 

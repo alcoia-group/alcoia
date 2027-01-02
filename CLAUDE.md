@@ -1,3 +1,8 @@
+# CLAUDE.md
+
+## First rule
+
+**Never let the AI do the thinking that the user should be doing.** Before building anything, ask what the person would have worked out on their own, and leave that part to them: their answer before ours, their example before ours, their link between two ideas before ours.
 
 ## 14 November 2026: "I know this", then-and-now line, detector counters
 - The question card has an "I know this" button (only when the host passes `onKnown`): it leaves without a dismissal and without credit, and logs `flag_known` locally. 3 or 4 options are accepted (the stored bank has three).
@@ -152,3 +157,21 @@ Shadow roots were open, and scripted key presses and clicks were accepted. Any s
 - `createShadowHost` makes closed roots. Our own code finds one with `shadowOf(host)`; never use `host.shadowRoot`. `__ALCOIA_OPEN_SHADOW__` opens them where the page is ours: the workspace, vitest (`tests/open-shadow.setup.js`) and the copy the browser checks build.
 - Page-level listeners that act (`content.js`: keys, selecting, a highlight's own keys) ignore events with `isTrusted` false. A new one must too.
 - After a run of quick checks the paragraph the reader was on is outlined: a check asks about the part just finished, so it often lands when the next one has been started. "N to look at again" is shown only after more than one question, without the AI label.
+
+## 1 January 2027: their thinking first, and two columns
+- **Confusion seen counts like confusion said.** A reader who keeps going back over one passage has already tried; they get an explanation. Trouble whose kind the signals cannot tell still gets a question first.
+- **What showed before "I'm stuck"** (`content/signals/signal-names.js`): the signs of the last minute go with every self-report as counts, to the reader's profile (`before:<sign>`) and the anonymous pool (`before_report`). A sign that keeps coming before this reader's own reports is trusted up to a fifth more, never less. This is data to correct the rules with; nothing is trained on it.
+- **Their example first** (`wireEveryday`): a card with an everyday example asks for the reader's own before showing ours. What they write stays on the card and is never sent.
+- A question that needs two parts of a reading shows both sentences (`spanBefore`, `spanMarkup`).
+- Help on selected words finds its paragraph when the page groups lines itself (`ownerOf`). Only the workspace does that grouping; this extension's own PDF page still groups lines on its own, so its paragraphs can differ from the server's.
+- New strings in 12 languages, not reviewed by native speakers.
+
+## 1 January 2027: pages in columns
+`content/signals/columns.js`, used by the paragraph tracker, so the workspace, this extension's PDF page and web pages with CSS columns all behave the same.
+- **Down one column, back up, down the next.** Once the foot of a column has been on the screen, going back up to the head means the next column. Two or three columns. A wide figure or heading across the page ends one stretch and starts another.
+- **Given up, on purpose (owner):** re-reading the first column looks the same and is followed down the second. Selecting words in a column, or the pointer under the text, always settles it, and "I'm stuck" still works.
+- Going back up for the next column is not reported as scrolling back (`movedToNextColumn`).
+- The last lines of a column are read at the bottom of the screen and never reach the reading line. That time is not counted against the paragraph that is on the line (`untimed`).
+- Columns that fit on the screen whole are followed but not timed: nothing says which one is being read.
+- A block takes part only when it names its page (`sheet`, and `boxes()` for a paragraph in two places). Text beside an article on a web page is not a second column.
+- This extension's PDF page used to join both columns line by line, so its questions were about half-sentences (`blocksInReadingOrder`). Within columns it also finds paragraphs by their indent.

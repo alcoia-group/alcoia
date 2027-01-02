@@ -408,11 +408,13 @@ export function createComprehensionMonitor(opts = {}) {
     const out = [];
     // The tracked paragraphs when the caller has them: a PDF's paragraphs are not elements in the page, so looking for
     // <p> there found nothing and a reader paging through a PDF was never timed.
-    const tracked = getBlocks ? getBlocks().filter((b) => !b.media).map((b) => b.el) : null;
-    for (const el of tracked || document.querySelectorAll('p, li, blockquote')) {
+    const tracked = getBlocks ? getBlocks().filter((b) => !b.media) : null;
+    for (const b of tracked || [...document.querySelectorAll('p, li, blockquote')].map((el) => ({ el }))) {
+      const el = b.el;
       let rect;
-      try { rect = el.getBoundingClientRect(); } catch (e) { continue; }
-      if (!(rect.height > 0)) continue;
+      // A page in columns: only the column being read counts as read on this screen.
+      try { rect = b.rect ? b.rect() : el.getBoundingClientRect(); } catch (e) { continue; }
+      if (!(rect?.height > 0)) continue;
       const top = rect.top + shift;
       const bottom = rect.bottom + shift;
       const overlap = Math.min(bottom, H) - Math.max(top, 0);
@@ -528,6 +530,8 @@ export function createComprehensionMonitor(opts = {}) {
    * or checked (invariant 5's instinct applied to a case its own text never
    * anticipated). */
   function resetParagraph() { paragraphEntry = null; screenTiming.reset(); }
+  // Left without being judged: its time also held other text (the foot of a column, read below the reading line).
+  function dropParagraph() { paragraphEntry = null; }
 
   /* Move the in-flight paragraph's start forward by time the reader was away,
    * so the dwell and the pace sample (and so the personal baseline) count only
@@ -554,7 +558,7 @@ export function createComprehensionMonitor(opts = {}) {
   }
 
   return {
-    enterParagraph, leaveParagraph, onScroll, markOfferShown, resetParagraph, shiftTime,
+    enterParagraph, leaveParagraph, onScroll, markOfferShown, resetParagraph, dropParagraph, shiftTime,
     seedWpmFromCalibration, fleschKincaid, getCurrentExpectation,
     getBaselineWpm: () => wpmBaseline.get(),
     getResidualStats: () => residuals.stats(),
